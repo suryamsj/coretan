@@ -49,6 +49,7 @@ balik CDN, dan pelacakan perjalanan. Titik lemahnya beda-beda.
 - Tombol "Find the limit" nyari beban tertinggi yang masih kuat, dan komponen yang pertama nyerah.
 - Klik satu komponen, terus di tab **Simulation** atur peran, jumlah salinan, slot, waktu kerja, atau isi cache-nya. Hasilnya
   langsung kelihatan, simulasinya nggak perlu diulang.
+- Komponen yang salinannya lebih dari satu digambar bertumpuk, lengkap dengan jumlahnya. Ikut ke hasil export.
 - Perannya ditebak dari logo, nama, dan bentuknya. Yang tebakannya salah tinggal diganti.
 
 Angka bawaannya cuma perkiraan kasar, bukan hasil ukur produk aslinya. Ganti pakai angka sistem lu sendiri.

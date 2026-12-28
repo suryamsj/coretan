@@ -11,11 +11,41 @@ pub struct Spot {
     pub geo: Geo,
     /// Tinggi baris tabel yang dituju, dalam koordinat lokal shape-nya.
     pub row: Option<f32>,
+    /// Salinan yang mengintip di belakang shape-nya. Garis berhenti di tepi terluarnya.
+    pub behind: u32,
+}
+
+/// Geseran tiap salinan di belakang shape.
+pub const COPY_STEP: Vec2 = vec2(6.0, -6.0);
+
+impl Spot {
+    /// Potong ujung akhir `path` yang ketutup salinan, supaya kepala panahnya tetap kelihatan.
+    pub fn stop_outside(&self, path: &mut Vec<Pos2>) {
+        let hidden = |p: Pos2| {
+            let p = self.geo.local(p);
+            (1..=self.behind).any(|i| self.geo.rect.translate(COPY_STEP * i as f32).expand(2.0).contains(p))
+        };
+        let whole = path.clone();
+        while let [.., a, b] = path[..]
+            && hidden(b)
+        {
+            path.pop();
+            let steps = a.distance(b).ceil().max(1.0);
+            // Kalau seluruh ruas ini ketutup, lanjut ke ruas sebelumnya.
+            if let Some(p) = (1..steps as u32).map(|i| b.lerp(a, i as f32 / steps)).find(|p| !hidden(*p)) {
+                path.push(p);
+            }
+        }
+        // Dua kotak yang hampir menempel: lebih baik ketutup daripada hilang.
+        if path.len() < 2 {
+            *path = whole;
+        }
+    }
 }
 
 impl From<Geo> for Spot {
     fn from(geo: Geo) -> Self {
-        Self { geo, row: None }
+        Self { geo, row: None, behind: 0 }
     }
 }
 
@@ -41,7 +71,7 @@ fn aabb(t: Target, e: &End) -> Rect {
 
 /// Titik keluar dan arahnya. `force` mengganti arah yang dipilih otomatis.
 fn exit(route: Route, t: Target, e: &End, own: Rect, other: Rect, force: Option<Vec2>) -> (Pos2, Vec2) {
-    let Some(Spot { geo: g, row }) = t else {
+    let Some(Spot { geo: g, row, .. }) = t else {
         return (e.pos, dominant(other.center() - e.pos));
     };
     let side = e.bind.and_then(|b| b.side);

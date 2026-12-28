@@ -147,6 +147,11 @@ impl Sim {
         Some(Self::known(e).unwrap_or(Role::Service.defaults()))
     }
 
+    /// Berapa salinan yang perlu digambar. Yang belum diatur orangnya cuma satu.
+    pub fn copies_of(e: &Element) -> u32 {
+        e.sim.filter(|s| s.role.works() && e.stack.is_none()).map_or(1, |s| s.copies)
+    }
+
     /// Seperti `of`, tapi `None` kalau nggak ada tanda-tanda ini bagian dari sebuah sistem.
     fn known(e: &Element) -> Option<Sim> {
         let role = || {

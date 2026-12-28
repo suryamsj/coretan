@@ -3,7 +3,8 @@
 use super::rough::{Rng, hachure, stroke_path};
 use super::text::{layout, text_prims};
 use crate::domain::brand::Brand;
-use crate::domain::geometry::{self, Spot};
+use crate::domain::geometry::{self, COPY_STEP, Spot};
+use crate::domain::sim::Sim;
 use crate::domain::*;
 use egui::{Align2, Context, Pos2, Rect, Vec2, pos2, vec2};
 use std::collections::{HashMap, HashSet};
@@ -117,18 +118,12 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
     match &e.kind {
         Kind::Shape { shape, rect, wrap } => {
             bounds = *rect;
-            let paths = shape.strokes(*rect, title_height(st));
-            // Fill ikut bentuk pertama (kepala, untuk Actor).
-            if let (Some(c), Some(first)) = (st.fill, paths.first()) {
-                match st.fill_style {
-                    FillStyle::Solid => out.push(Prim::fill(first.pts.clone(), Paint::Rgb(c))),
-                    FillStyle::Hachure => hachure(&mut out, &mut rng, st, &first.pts, c, -0.72),
-                    FillStyle::Cross => {
-                        hachure(&mut out, &mut rng, st, &first.pts, c, -0.72);
-                        hachure(&mut out, &mut rng, st, &first.pts, c, 0.85);
-                    }
-                }
+            let copies = Sim::copies_of(e);
+            if copies > 1 {
+                bounds = bounds.union(copies_behind(&mut out, e, *shape, *rect, copies));
             }
+            let paths = shape.strokes(*rect, title_height(st));
+            fill_shape(&mut out, &mut rng, st, &paths);
             if let Some(key) = &e.image {
                 out.push(Prim::Image { key: key.clone(), rect: *rect });
             }
@@ -158,6 +153,9 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
                     _ => text_prims(ctx, &mut out, st, &e.text, area, Align2::CENTER_CENTER, area.width()),
                 };
             }
+            if copies > 1 {
+                bounds = bounds.union(copies_badge(ctx, &mut out, st, *rect, copies));
+            }
         }
         Kind::Draw { pts } => {
             path = pts.clone();
@@ -170,7 +168,13 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
             stroke_path(&mut out, &mut rng, &clean, &Path { pts: smooth, closed: false, smooth: true });
         }
         Kind::Connector(c) => {
-            let (pts, smooth) = geometry::connector_path(c, sa, sb, walls);
+            let (mut pts, smooth) = geometry::connector_path(c, sa, sb, walls);
+            for spot in [sb, sa] {
+                if let Some(spot) = spot.filter(|s| s.behind > 0) {
+                    spot.stop_outside(&mut pts);
+                }
+                pts.reverse();
+            }
             stroke_path(&mut out, &mut rng, st, &Path { pts: pts.clone(), closed: false, smooth });
             // Arah kepala panah diambil sedikit ke belakang supaya stabil di kurva.
             let dir = |tip: Pos2, back: Option<&Pos2>| {
@@ -215,6 +219,58 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
         bounds = geometry::rotated_aabb(bounds, rot.1, rot.0);
     }
     Cached { elem: e.clone(), sa, sb, path, prims: out, bounds, label, rot }
+}
+
+/// Fill ikut bentuk pertama (kepala, untuk Actor).
+fn fill_shape(out: &mut Vec<Prim>, rng: &mut Rng, st: &Style, paths: &[Path]) {
+    let (Some(c), Some(first)) = (st.fill, paths.first()) else { return };
+    match st.fill_style {
+        FillStyle::Solid => out.push(Prim::fill(first.pts.clone(), Paint::Rgb(c))),
+        FillStyle::Hachure => hachure(out, rng, st, &first.pts, c, -0.72),
+        FillStyle::Cross => {
+            hachure(out, rng, st, &first.pts, c, -0.72);
+            hachure(out, rng, st, &first.pts, c, 0.85);
+        }
+    }
+}
+
+/// Berapa yang digambar di belakang. Paling banyak tiga; jumlah pastinya ada di lencana.
+fn behind(copies: u32) -> u32 {
+    copies.saturating_sub(1).min(3)
+}
+
+/// Salinan yang mengintip di belakang shape.
+fn copies_behind(out: &mut Vec<Prim>, e: &Element, shape: ShapeKind, rect: Rect, copies: u32) -> Rect {
+    let st = &e.style;
+    let behind = behind(copies);
+    for i in (0..=behind).rev() {
+        let r = rect.translate(COPY_STEP * i as f32);
+        // Alas kertas supaya yang di belakang nggak tembus. Tanpa garis tepi, alasnya jadi celah pemisah.
+        let gap = if st.width > 0.0 { 0.0 } else { 1.5 };
+        if let Some(p) = shape.strokes(r.expand(gap), title_height(st)).into_iter().next() {
+            out.push(Prim::fill(p.pts, Paint::Paper));
+        }
+        if i > 0 {
+            let mut rng = Rng(e.seed.wrapping_add(i as u64));
+            let paths = shape.strokes(r, title_height(st));
+            fill_shape(out, &mut rng, st, &paths);
+            paths.iter().for_each(|p| stroke_path(out, &mut rng, st, p));
+        }
+    }
+    rect.union(rect.translate(COPY_STEP * behind as f32))
+}
+
+/// Jumlah salinan, di pojok kanan atas shape.
+fn copies_badge(ctx: &Context, out: &mut Vec<Prim>, st: &Style, rect: Rect, copies: u32) -> Rect {
+    let small = Style { font_size: 13.0, font: Font::Sans, text: None, ..st.clone() };
+    let text = format!("×{copies}");
+    let size = vec2(text_width(ctx, &small, &text) + 12.0, 19.0);
+    let r = Rect::from_center_size(rect.right_top(), size);
+    let pill = ShapeKind::Terminator.strokes(r, 0.0).remove(0).pts;
+    out.push(Prim::fill(pill.clone(), Paint::Paper));
+    out.push(Prim::Stroke { pts: pill, closed: true, width: 1.25, color: st.stroke });
+    text_prims(ctx, out, &small, &text, r, Align2::CENTER_CENTER, f32::INFINITY);
+    r
 }
 
 /// Tempat logo dan tulisan `text` di dalam shape. Tanpa logo, tulisannya memakai seluruh area label.
@@ -427,7 +483,11 @@ impl Scene {
             let find = |end: &End| {
                 let b = end.bind?;
                 let shape = spots.get(&b.id)?;
-                Some(Spot { geo: shape.geo()?, row: b.row.and_then(|r| shape.row_middle(r)) })
+                Some(Spot {
+                    geo: shape.geo()?,
+                    row: b.row.and_then(|r| shape.row_middle(r)),
+                    behind: behind(Sim::copies_of(shape)),
+                })
             };
             let (sa, sb) = e.connector().map_or((None, None), |c| (find(&c.a), find(&c.b)));
             let fresh = self.map.get(&e.id).is_some_and(|c| {

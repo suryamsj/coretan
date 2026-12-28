@@ -177,6 +177,76 @@ fn gallery_offers_systems_and_says_how_to_start() {
     shot(&mut h, "simulate-chatbot.png");
 }
 
+#[test]
+fn copies_look_stacked() {
+    let mut doc = store();
+    let sizes = [("Catalog API", 2), ("Orders API", 3), ("PostgreSQL", 12)];
+    for e in &mut doc.pages[0].elements {
+        if let Some((_, n)) = sizes.iter().find(|s| s.0 == e.text) {
+            e.sim = Some(Sim { copies: *n, ..Sim::of(e).unwrap() });
+        }
+        match e.text.as_str() {
+            "Catalog API" => e.style.fill = None,
+            "Orders API" => e.style.sketch = 1,
+            "Email worker" => e.style.width = 0.0,
+            // Antrean nggak punya salinan, jadi tetap satu.
+            "RabbitMQ" => e.sim = Some(Sim { copies: 5, ..Role::Queue.defaults() }),
+            _ => {}
+        }
+    }
+    let mut h = harness(doc);
+    h.state_mut().editor.fit(false);
+    h.run_steps(3);
+    let extra = |h: &H, text: &str| {
+        let e = h.state().editor.get(by_text(h, text)).unwrap().clone();
+        let shown = h.state().editor.scene.get(e.id).unwrap().bounds;
+        e.shape().unwrap().1.min.y - shown.min.y
+    };
+    assert!(extra(&h, "RabbitMQ") < 1.0);
+    assert!(extra(&h, "Catalog API") > 5.0);
+    assert!(extra(&h, "PostgreSQL") > extra(&h, "Orders API"));
+    shot(&mut h, "copies.png");
+    h.state_mut().queue.push(Command::Simulate);
+    h.state_mut().queue.push(Command::DarkMode);
+    h.run_steps(120);
+    shot(&mut h, "copies-simulating.png");
+}
+
+#[test]
+fn arrows_stop_at_the_outermost_copy() {
+    // Masuk dari atas, lalu keluar dari kanan: dua sisi yang ada salinannya.
+    for (flow, link) in [("TD", "a(Browser) --> b(Orders API)"), ("LR", "a(Orders API) --> b(Browser)")] {
+        let source = format!("flowchart {flow}\n {link}");
+        let mut doc = crate::formats::detect(&source).unwrap().ok().unwrap().doc;
+        let find = |doc: &mut Doc, copies| {
+            let e = doc.pages[0].elements.iter_mut().find(|e| e.text == "Orders API").unwrap();
+            e.sim = Some(Sim { copies, ..Role::Service.defaults() });
+        };
+        let end = |doc: Doc| {
+            let mut h = harness(doc);
+            h.state_mut().editor.fit(false);
+            h.run_steps(3);
+            shot(&mut h, &format!("copies-{flow}.png"));
+            let ed = &h.state().editor;
+            let line = ed.elems().iter().find(|e| e.connector().is_some()).unwrap().id;
+            let path = &ed.scene.get(line).unwrap().path;
+            (path[0], path[path.len() - 1])
+        };
+        find(&mut doc, 1);
+        let one = end(doc.clone());
+        find(&mut doc, 4);
+        let four = end(doc);
+        // Tiga salinan mengintip, masing-masing 6 px. Ujung satunya nggak ikut bergeser.
+        let (moved, still) = if flow == "TD" {
+            (one.1.y - four.1.y, one.0.distance(four.0))
+        } else {
+            (four.0.x - one.0.x, one.1.distance(four.1))
+        };
+        near(moved, 17.0, 0.2);
+        assert_eq!(still, 0.0);
+    }
+}
+
 /// Tiap template menyerah di titik lemah yang diceritakannya.
 #[test]
 fn system_templates_break_where_they_should() {
