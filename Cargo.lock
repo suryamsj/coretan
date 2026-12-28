@@ -724,6 +724,9 @@ dependencies = [
  "flate2",
  "image",
  "muda",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "pdf-writer",
  "raw-window-handle",
  "resvg 0.51.0",
@@ -731,6 +734,7 @@ dependencies = [
  "serde",
  "serde_json",
  "svg2pdf",
+ "winit",
 ]
 
 [[package]]

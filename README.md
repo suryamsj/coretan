@@ -1,50 +1,93 @@
 # Coretan
 
-App diagram desktop, 100% Rust (egui): gaya coretan Excalidraw, konektor dan shape ala draw.io.
+Aplikasi gratis buat bikin diagram di laptop: flowchart, ERD, mind map, Gantt chart, sampai arsitektur
+sistem. Tampilannya bisa rapi atau kayak coretan tangan. Jalan tanpa internet dan tanpa akun, dan filenya
+tersimpan di laptop lu sendiri.
 
-    cargo run --release     # jalanin
-    cargo test              # test + screenshot ke target/shots
-    ./bundle.sh             # bikin dist/Coretan.app (macOS)
+![Flowchart di Coretan, dengan laci bentuk di kiri dan pengaturan gaya di kanan](docs/utama.png)
 
-- 85 shape dalam 6 kategori: dasar, flowchart, proses bisnis (BPMN), data, software/UML, perangkat dan jaringan.
-- 227 logo teknologi (bahasa, framework, database, cloud, AI, dan lainnya) di laci bentuk, tab Tech. Shape
-  yang udah ada juga bisa dikasih logo di panel kanan, atau sekaligus semua lewat Arrange > Add logos by name.
-- Simulasi beban (⌘R): lihat request ngalir di diagram arsitektur, dan siapa yang duluan nyerah.
-- Konektor nempel ke shape dan ikut bergerak; lurus, siku, atau lengkung. Garis siku dan lengkung
-  muter sendiri kalau ada shape lain di jalannya.
-- Bikin diagram dari keyboard: pilih shape, Tab buat nambah shape yang tersambung, Shift+Tab buat
-  nambah di sebelahnya, ⌘+panah buat milih arahnya. Habis itu langsung ketik.
-- Tabel ERD: kolom ditambah satu-satu di panel kanan, dan garis relasi bisa nempel ke kolomnya.
-- Relasi siap pakai: tinggal pilih one to one, one to many, many to many (notasi crow's foot), atau relasi
-  UML kayak inheritance dan composition. Kedua ujung garis juga bisa dikasih tulisan sendiri.
-- Swimlane beneran: lajurnya bisa ditambah, dipindah, dan diputar, dan isinya ikut.
-- Gantt chart: batang pekerjaan ditarik langsung di kanvas, lengkap dengan ketergantungan dan hari kerja.
-- Pengaturan khusus tiap diagram (kolom, lajur, pekerjaan, konektor, simulasi) punya tab sendiri di panel kanan,
-  terpisah dari gaya umumnya.
-- Kunci objek (⌘⇧K) biar latar nggak ikut kegeser. Diklik tetap kepilih, jadi gampang dibuka lagi.
-- Tautan: shape bisa ngarah ke halaman lain atau alamat web. Bisa diklik juga pas presentasi, dan ikut ke SVG.
-- Tampilan rapi atau coretan.
-- Enam tema, masing-masing terang dan gelap, atau ikut sistem. Diatur di halaman Settings (⌘,), bareng
-  bahasa, gaya awal gambar baru, dan grid.
-- Menu native di macOS dan Windows. Di Linux menunya ada di dalam jendela.
-- Kanvas selebar jendela, panelnya mengambang. Laci semua bentuk dibuka pakai ⌘B; panel gaya muncul
-  sendiri kalau ada yang dipilih, dan bisa dimatiin pakai ⌘⇧B. Dua-duanya bisa dilebarin dengan narik
-  tepinya. Di Windows dan Linux, ⌘ itu Ctrl.
-- 16 template siap pakai: flowchart, ERD, use case, mind map, kerangka penelitian, struktur organisasi,
-  alur proses, arsitektur sistem, timeline, Gantt chart, dan enam sistem yang siap disimulasikan. Halaman sendiri juga bisa disimpan jadi template
-  (File > Save page as a template).
-- Auto layout ala Figma (⌘⇧A): beberapa shape dibungkus jadi satu kotak yang isinya selalu berjajar.
-  Seret buat ganti urutan, masukin, atau ngeluarin; tahan ⌘ kalau nggak mau masuk. Kotak bisa ditaruh di
-  dalam kotak. Kotak biasa yang udah ada isinya juga bisa dijadiin auto layout.
-- Rapikan otomatis shape yang tersambung, ke bawah (⌘L) atau ke kanan (⌘⇧L).
-- Simpan ke `.coretan`, export ke PDF (semua halaman, A4), PNG, SVG, draw.io, dan Excalidraw.
-- Salin sebagai gambar (⌘⇧C), tinggal tempel di Word, PowerPoint, atau chat.
-- Mode presentasi (⌘⇧P): tiap halaman jadi satu slide layar penuh. Tekan S buat munculin isinya satu
-  per satu, L buat laser. Urutannya otomatis, atau atur sendiri di panel kanan.
+## Cocok buat apa
+
+- **Tugas dan skripsi:** flowchart, ERD, use case, kerangka penelitian, mind map.
+- **Kerjaan:** proses bisnis (swimlane dan BPMN), struktur organisasi, Gantt chart, timeline.
+- **Tim IT:** arsitektur sistem dengan 227 logo teknologi, UML, dan simulasi beban.
+
+Hasilnya bisa disalin langsung ke Word, PowerPoint, atau chat, atau disimpan jadi PDF, PNG, dan SVG.
+
+## Pasang
+
+> **Belum ada versi siap download.** Nanti filenya ada di halaman
+> [Releases](https://github.com/suryamsj/coretan/releases). Buat sekarang, Coretan harus dibuat dulu dari
+> kode sumbernya.
+
+1. Pasang [Rust](https://rustup.rs) 1.95 ke atas.
+2. Download kode ini lewat tombol **Code > Download ZIP** di atas, terus ekstrak.
+3. Buka terminal di folder hasil ekstraknya, terus jalanin:
+
+   - **macOS:** `./bundle.sh`, lalu pindahin `dist/Coretan.app` ke folder Applications.
+   - **Windows atau Linux:** `cargo run --release`
+
+Pembuatan pertama makan waktu beberapa menit. Sejauh ini Coretan baru dicoba langsung di macOS; di Windows
+dan Linux mungkin masih ada yang kurang pas. Kalau nemu, tolong
+[kasih tahu](https://github.com/suryamsj/coretan/issues).
+
+## Mulai pakai
+
+Pas pertama kali dibuka, ada tur singkat yang nunjukin bagian-bagiannya. Turnya bisa diulang dari menu
+**Help > Take the tour**. Intinya cuma ini:
+
+1. Tekan **R**, terus tarik di kanvas buat bikin kotak. Klik dua kali kotaknya buat nulis isinya.
+2. Tekan **Tab** buat nambah kotak berikutnya yang udah tersambung.
+3. Simpan pakai **⌘S**. File `.coretan` tinggal diklik dua kali buat dibuka lagi (di macOS).
+
+Nggak mau mulai dari nol? Klik **Browse templates**, ada 16 template siap pakai. Bahasanya bisa diganti ke
+Indonesia dari menu View. Di Windows dan Linux, ⌘ itu Ctrl.
+
+## Yang bisa dibikin
+
+| | |
+| --- | --- |
+| ![Gantt chart dengan daftar pekerjaan di panel kanan](docs/gantt.png) | ![ERD dalam mode gelap](docs/erd.png) |
+| **Gantt chart.** Batangnya tinggal ditarik, lengkap dengan ketergantungan dan hari kerja. | **ERD.** Kolom ditambah satu-satu, dan relasinya tinggal pilih: one to one, one to many, many to many. |
+
+- **85 bentuk** dalam 6 kategori: dasar, flowchart, proses bisnis (BPMN), data, software/UML, perangkat dan
+  jaringan. Bentuk apa pun bisa dikasih logo, atau sekaligus semua lewat Arrange > Add logos by name.
+- **Swimlane** yang lajurnya bisa ditambah, dipindah, dan diputar beserta isinya.
+- **Relasi UML** kayak inheritance dan composition, dan tulisan di kedua ujung garis.
+- **16 template**, dan halaman sendiri juga bisa disimpan jadi template (File > Save page as a template).
+
+### Biar cepat dan rapi
+
+- Garis nempel ke bentuk dan ikut bergerak: lurus, siku, atau lengkung. Garis siku dan lengkung muter sendiri
+  kalau ada bentuk lain di jalannya.
+- Bikin diagram dari keyboard: Tab nambah bentuk yang tersambung, Shift+Tab nambah di sebelahnya, ⌘+panah
+  milih arahnya.
+- Rapikan otomatis bentuk yang tersambung, ke bawah (⌘L) atau ke kanan (⌘⇧L).
+- Auto layout ala Figma (⌘⇧A): beberapa bentuk dibungkus jadi satu kotak yang isinya selalu berjajar. Seret
+  buat ganti urutan, masukin, atau ngeluarin; tahan ⌘ kalau nggak mau masuk.
+- Kunci objek (⌘⇧K) biar nggak ikut kegeser.
+- Pengaturan khusus tiap diagram punya tab sendiri di panel kanan, terpisah dari gaya umumnya.
+
+### Simpan, bagikan, presentasi
+
+- Salin sebagai gambar (⌘⇧C), tinggal tempel.
+- Export ke PDF (semua halaman, A4), PNG, SVG, draw.io, dan Excalidraw.
+- Mode presentasi (⌘⇧P): tiap halaman jadi satu slide layar penuh. Tekan S buat munculin isinya satu per satu,
+  L buat laser.
+- Tautan: bentuk bisa ngarah ke halaman lain atau alamat web, dan bisa diklik pas presentasi.
+- File yang terakhir dibuka ada di File > Open recent, dan di kanvas yang masih kosong.
+- Yang belum disimpan tetap dicadangkan, jadi balik lagi kalau aplikasinya ketutup tiba-tiba.
+
+### Tampilan
+
+- Enam tema, masing-masing terang dan gelap, atau ikut sistem (Settings, ⌘,).
+- Bahasa Inggris atau Indonesia.
+- Laci semua bentuk dibuka pakai ⌘B. Panel gaya muncul sendiri kalau ada yang dipilih.
 - Cari teks di semua halaman (⌘F).
-- Bahasa Inggris atau Indonesia, gantinya di menu View.
 
 ## Simulasi beban
+
+![Simulasi toko online: PostgreSQL dan API pesanan kewalahan di 600 request per detik](docs/simulasi.png)
 
 Sambungin client ke layanan, database, dan lainnya pakai panah, terus tekan ⌘R. Paling cepat nyobanya dari
 template di kelompok "Ready to simulate": web sederhana, toko online, aplikasi mobile, chatbot AI, blog di
@@ -97,7 +140,10 @@ Sebaliknya, File > Export to draw.io atau Export to Excalidraw:
 
 ## Ikut bantu
 
-Susunan kode, cara nambah shape, dan aturan kirim PR ada di [CONTRIBUTING.md](CONTRIBUTING.md).
+Nemu bug atau punya usul? Buka [issue](https://github.com/suryamsj/coretan/issues), nggak harus bisa ngoding.
+
+Coretan ditulis 100% pakai Rust (egui). Susunan kode, cara nambah bentuk, dan aturan kirim PR ada di
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Lisensi
 

@@ -23,6 +23,13 @@ svg2pdf = { version = "0.13.0", default-features = false, features = ["text", "i
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 muda = { version = "0.22.3", default-features = false }
 
+# Menerima file yang diklik dua kali di Finder. Semuanya sudah dibawa eframe.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
+winit = { version = "0.30.13", default-features = false }
+
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6.2"
 

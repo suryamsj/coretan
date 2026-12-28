@@ -47,6 +47,8 @@ impl App {
         let typing = self.is_typing(ctx);
         let usable = match c {
             Command::Undo | Command::Redo | Command::Cut | Command::Copy if typing => true,
+            Command::Recent(i) => usize::from(i) < self.session.recent.len(),
+            Command::ClearRecent => !self.session.recent.is_empty(),
             Command::Undo => ed.can_undo(),
             Command::Redo => ed.can_redo(),
             Command::AutoLayout => ed.selected().any(crate::domain::stackable),
@@ -104,6 +106,9 @@ impl App {
         match c {
             Command::New => self.request(ctx, Pending::New),
             Command::Open => self.request(ctx, Pending::Open(None)),
+            Command::Recent(i) => self.open_recent(ctx, i.into()),
+            Command::ClearRecent => self.session.recent.clear(),
+            Command::Tour => self.start_tour(),
             Command::Save => {
                 self.save_file(false);
             }

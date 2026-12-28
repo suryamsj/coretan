@@ -2,6 +2,7 @@
 use super::compare::Compare;
 use super::gallery::Gallery;
 use super::text_box::TextBox;
+use super::tour::Tour;
 use super::{App, Tab};
 use crate::command::Command;
 use crate::editor::Tool;
@@ -15,6 +16,7 @@ use egui::{
 const TOAST_SECONDS: f32 = 3.5;
 
 pub enum Dialog {
+    Tour(Tour),
     Help,
     Settings(Tab),
     Templates(Gallery),
@@ -46,6 +48,7 @@ impl App {
                     self.dialog = Some(Dialog::Help);
                 }
             }
+            Some(Dialog::Tour(tour)) => self.tour(ctx, t, tour),
             Some(Dialog::Settings(tab)) => self.settings(ctx, t, tab),
             Some(Dialog::Templates(g)) => self.gallery(ctx, t, g),
             Some(Dialog::SaveTemplate(s)) => self.save_template_dialog(ctx, t, s),
@@ -57,7 +60,7 @@ impl App {
     }
 
     /// Jalan pintas di kanvas yang masih kosong.
-    pub fn show_starters(&mut self, ctx: &Context) {
+    pub fn show_starters(&mut self, ctx: &Context, t: &Theme) {
         let ed = &self.editor;
         if !ed.elems().is_empty() || ed.tool != Tool::Select || !self.canvas.is_idle() || self.has_dialog() {
             return;
@@ -65,13 +68,12 @@ impl App {
         let at = ed.canvas.center() + vec2(0.0, 40.0);
         let area = Area::new(Id::unique("starters")).order(Order::Middle).pivot(Align2::CENTER_TOP);
         let picked = area.fixed_pos(at).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                let button =
-                    |ui: &mut Ui, s: &str| ui.add(Button::new(s).min_size(vec2(0.0, 30.0))).clicked();
+            let button = |ui: &mut Ui, s: &str| ui.add_sized(vec2(156.0, 30.0), Button::new(s)).clicked();
+            let start = ui.horizontal(|ui| {
                 let templates = button(ui, tr("Browse templates")).then_some(Command::Templates);
                 templates.or(button(ui, tr("Diagram from text")).then_some(Command::FromText))
-            })
-            .inner
+            });
+            start.inner.or(self.recent_list(ui, t).map(|i| Command::Recent(i as u8)))
         });
         if let Some(c) = picked.inner {
             self.run(ctx, c);
