@@ -10,6 +10,10 @@ Butuh [Rust](https://rustup.rs) 1.95 ke atas.
     cargo test              # tes, plus screenshot ke target/shots
     cargo fmt
     cargo clippy --all-targets
+    ./bundle.sh             # bikin dist/Coretan.app (macOS)
+
+Gambar di README dibuat ulang pakai `cargo test readme_pictures -- --ignored`. Jalanin kalau tampilannya
+berubah.
 
 ## Lapor bug
 
@@ -40,7 +44,7 @@ buat menjelaskan alasan, bukan mengulang isi kodenya.
 | `editor` | Pilihan, undo, halaman, clipboard, zoom | `domain`, `render`, `lang` |
 | `formats` | Baca draw.io, Excalidraw, Mermaid, dan SQL; tulis semuanya kecuali SQL, plus SVG, PNG, dan PDF | `domain`, `render`, `lang` |
 | `templates` | Diagram contoh | `domain`, `formats`, `lang` |
-| `platform` | Menu native, file cadangan, template buatan sendiri | `domain`, `command`, `lang` |
+| `platform` | Menu native, file yang dibuka dari luar, file cadangan, template buatan sendiri | `domain`, `command`, `lang` |
 | `ui` | Tema, ikon, tombol | `domain`, `render`, `lang` |
 | `app` | Merangkai semuanya: kanvas, panel, dialog, file | semua |
 

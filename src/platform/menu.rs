@@ -18,17 +18,19 @@ impl NativeMenu {
     }
     pub fn sync(&self, _: impl Fn(Command) -> Status) {}
     pub fn relabel(&self) {}
+    pub fn set_recent(&self, _: &[String]) {}
 }
 
 #[cfg(any(target_os = "macos", windows))]
 mod native {
     use super::{Command, Status};
-    use crate::command::{Item, MENUS};
+    use crate::command::{Item, MENUS, RECENT};
     use crate::lang::tr;
     use muda::accelerator::Accelerator;
     use muda::{
         AboutMetadata, CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu,
     };
+    use std::cell::RefCell;
     use std::sync::{Arc, mpsc};
 
     /// Judul menu dan butir bawaan sistem, beserta tulisan Inggrisnya.
@@ -46,6 +48,9 @@ mod native {
         entries: Vec<(Command, Entry)>,
         titles: Vec<(&'static str, Title)>,
         clicks: mpsc::Receiver<MenuId>,
+        recent: Submenu,
+        /// Isi submenu itu sekarang; `None` = belum pernah diisi.
+        listed: RefCell<Option<Vec<String>>>,
         /// Menu hilang dari layar kalau ini dibuang.
         _menu: Menu,
     }
@@ -80,7 +85,7 @@ mod native {
 
     impl NativeMenu {
         pub fn install(cc: &eframe::CreationContext<'_>) -> Option<Self> {
-            let (menu, entries, titles) = build().ok()?;
+            let (menu, entries, titles, recent) = build().ok()?;
             attach(&menu, cc)?;
             let (send, clicks) = mpsc::channel();
             let ctx = cc.egui_ctx.clone();
@@ -88,14 +93,17 @@ mod native {
                 let _ = send.send(e.id);
                 ctx.request_repaint();
             })));
-            let made = Self { entries, titles, clicks, _menu: menu };
+            let made = Self { entries, titles, clicks, recent, listed: RefCell::new(None), _menu: menu };
             made.relabel();
             Some(made)
         }
 
         /// Menu yang diklik sejak terakhir ditanya.
         pub fn poll(&self) -> Vec<Command> {
-            let find = |clicked: MenuId| Command::all().find(|c| clicked == id(*c));
+            let find = |clicked: MenuId| {
+                let recent = (0..RECENT as u8).map(Command::Recent);
+                Command::all().chain(recent).find(|c| clicked == id(*c))
+            };
             self.clicks.try_iter().filter_map(find).collect()
         }
 
@@ -107,12 +115,33 @@ mod native {
                     Entry::Toggle(i) => i.set_text(tr(c.label())),
                 }
             }
+            // Tulisan di dalamnya ikut ganti bahasa saat disusun ulang.
+            *self.listed.borrow_mut() = None;
             for (text, title) in &self.titles {
                 match title {
                     Title::Menu(m) => m.set_text(tr(text)),
                     Title::System(i) => i.set_text(tr(text)),
                 }
             }
+        }
+
+        /// Isi submenu file terakhir. Cuma disusun ulang kalau daftarnya berubah.
+        pub fn set_recent(&self, names: &[String]) {
+            if self.listed.borrow().as_deref() == Some(names) {
+                return;
+            }
+            while self.recent.remove_at(0).is_some() {}
+            for (i, name) in names.iter().enumerate() {
+                // Satu "&" dibaca sebagai penanda huruf pintas.
+                let text = name.replace('&', "&&");
+                let item = MenuItem::with_id(id(Command::Recent(i as u8)), text, true, None);
+                let _ = self.recent.append(&item);
+            }
+            let clear = Command::ClearRecent;
+            let _ = self.recent.append(&PredefinedMenuItem::separator());
+            let _ = self.recent.append(&MenuItem::with_id(id(clear), tr(clear.label()), true, None));
+            self.recent.set_enabled(!names.is_empty());
+            *self.listed.borrow_mut() = Some(names.to_vec());
         }
 
         /// Samakan status redup dan centang dengan keadaan aplikasi.
@@ -135,12 +164,13 @@ mod native {
         }
     }
 
-    type Built = (Menu, Vec<(Command, Entry)>, Vec<(&'static str, Title)>);
+    type Built = (Menu, Vec<(Command, Entry)>, Vec<(&'static str, Title)>, Submenu);
 
     fn build() -> muda::Result<Built> {
         let menu = Menu::new();
         let mut entries = vec![];
         let mut titles = vec![];
+        let recent = Submenu::new("Open recent", true);
         let mut system = |text, item: PredefinedMenuItem| {
             titles.push((text, Title::System(item.clone())));
             item
@@ -182,6 +212,10 @@ mod native {
             for item in *items {
                 match item {
                     Item::Line => sub.append(&PredefinedMenuItem::separator())?,
+                    Item::Recent => {
+                        sub.append(&recent)?;
+                        titles.push(("Open recent", Title::Menu(recent.clone())));
+                    }
                     Item::Do(c) => {
                         let i = action(*c);
                         sub.append(&i)?;
@@ -209,7 +243,7 @@ mod native {
         }
         entries.push((Command::Quit, Entry::Action(quit)));
         entries.push((Command::Settings, Entry::Action(settings)));
-        Ok((menu, entries, titles))
+        Ok((menu, entries, titles, recent))
     }
 
     #[cfg(target_os = "macos")]

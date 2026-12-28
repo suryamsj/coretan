@@ -42,6 +42,21 @@ impl App {
                 ui.separator();
                 return;
             }
+            Item::Recent => {
+                let names = self.recent_names();
+                ui.add_enabled_ui(!names.is_empty(), |ui| {
+                    ui.menu_button(tr("Open recent"), |ui| {
+                        for (i, file) in names.iter().enumerate() {
+                            if ui.push_id(i, |ui| ui.button(file)).inner.clicked() {
+                                self.run(&ctx, Command::Recent(i as u8));
+                            }
+                        }
+                        ui.separator();
+                        self.menu_entry(ui, Item::Do(Command::ClearRecent));
+                    });
+                });
+                return;
+            }
             Item::Do(c) => {
                 let key = c.shortcut().map(|s| ctx.format_shortcut(&s)).unwrap_or_default();
                 menu_item(ui, self.status(&ctx, c).enabled, c.label(), &key).then_some(c)

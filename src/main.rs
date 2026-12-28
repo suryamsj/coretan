@@ -13,8 +13,8 @@ mod templates;
 mod tests;
 mod ui;
 
-use app::{App, Pending};
-use platform::{library::Library, menu::NativeMenu, recovery::Recovery};
+use app::App;
+use platform::{library::Library, menu::NativeMenu, open_files, recovery::Recovery};
 use ui::app_icon;
 
 const APP_NAME: &str = "Coretan";
@@ -39,9 +39,9 @@ fn start(cc: &eframe::CreationContext<'_>, file: Option<String>) -> App {
     app.session.recovery = eframe::storage_dir(APP_NAME).and_then(|d| Recovery::open(&d));
     app.library = eframe::storage_dir(APP_NAME).map(|d| Library::new(&d));
     app.restore();
-    if let Some(path) = file {
-        app.request(&cc.egui_ctx, Pending::Open(Some(path.into())));
-    }
+    app.welcome();
+    open_files::listen(&cc.egui_ctx);
+    app.open_from_outside(&cc.egui_ctx, file.map(Into::into).into_iter().collect());
     app
 }
 
@@ -57,5 +57,5 @@ fn main() -> eframe::Result {
     }
     let file = (!args.is_empty()).then(|| args.remove(0));
     let options = eframe::NativeOptions { viewport: viewport(), ..Default::default() };
-    eframe::run_native(APP_NAME, options, Box::new(move |cc| Ok(Box::new(start(cc, file)))))
+    open_files::run(APP_NAME, options, Box::new(move |cc| Ok(Box::new(start(cc, file)))))
 }

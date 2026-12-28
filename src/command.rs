@@ -2,9 +2,15 @@
 //! Menu native, menu cadangan, dan keyboard sama-sama membaca daftar ini.
 use egui::{Key, KeyboardShortcut, Modifiers};
 
+/// Paling banyak segini file terakhir yang diingat.
+pub const RECENT: usize = 10;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
     New,
+    /// File terakhir nomor sekian; 0 = yang paling baru.
+    Recent(u8),
+    ClearRecent,
     Templates,
     SaveTemplate,
     Open,
@@ -59,6 +65,7 @@ pub enum Command {
     Simulate,
     LogosByName,
     Shortcuts,
+    Tour,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -66,6 +73,8 @@ pub enum Item {
     Do(Command),
     /// Perintah nyala-mati, tampil dengan tanda centang.
     Toggle(Command),
+    /// Submenu file terakhir; isinya berubah-ubah.
+    Recent,
     Line,
 }
 
@@ -87,6 +96,7 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Do(New),
             Do(Templates),
             Do(Open),
+            Item::Recent,
             Line,
             Do(Save),
             Do(SaveAs),
@@ -170,16 +180,16 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Toggle(Simulate),
         ],
     ),
-    ("Help", &[Do(Shortcuts)]),
+    ("Help", &[Do(Tour), Do(Shortcuts)]),
 ];
 
 impl Command {
     pub fn all() -> impl Iterator<Item = Command> {
         let listed = MENUS.iter().flat_map(|m| m.1).filter_map(|i| match i {
             Do(c) | Toggle(c) => Some(*c),
-            Line => None,
+            Item::Recent | Line => None,
         });
-        listed.chain([Settings, Quit])
+        listed.chain([Settings, Quit, ClearRecent])
     }
 
     pub fn label(self) -> &'static str {
@@ -188,6 +198,8 @@ impl Command {
             Templates => "Templates...",
             SaveTemplate => "Save page as a template...",
             Open => "Open...",
+            Command::Recent(_) => "Open recent",
+            ClearRecent => "Clear this list",
             Save => "Save",
             SaveAs => "Save as...",
             InsertImage => "Add image...",
@@ -241,6 +253,7 @@ impl Command {
             Simulate => "Simulate load",
             LogosByName => "Add logos by name",
             Shortcuts => "Keyboard shortcuts",
+            Tour => "Take the tour",
         }
     }
 
@@ -285,9 +298,26 @@ impl Command {
             FitSelection => (false, Key::Num2),
             LeftSidebar => (false, Key::B),
             RightSidebar => (true, Key::B),
-            RemoveAutoLayout | InsertImage | SaveTemplate | ExportPng | ExportPngTransparent | ExportSvg
-            | ExportDrawio | ExportExcalidraw | Delete | UnlockAll | Snap | DarkMode | PresentSteps
-            | LogosByName | English | Indonesian | Shortcuts => {
+            RemoveAutoLayout
+            | InsertImage
+            | SaveTemplate
+            | ExportPng
+            | ExportPngTransparent
+            | ExportSvg
+            | ExportDrawio
+            | ExportExcalidraw
+            | Delete
+            | UnlockAll
+            | Snap
+            | DarkMode
+            | PresentSteps
+            | LogosByName
+            | English
+            | Indonesian
+            | Shortcuts
+            | Tour
+            | Command::Recent(_)
+            | ClearRecent => {
                 return None;
             }
         };
@@ -319,6 +349,9 @@ impl Command {
             || matches!(
                 self,
                 New | Open
+                    | Command::Recent(_)
+                    | ClearRecent
+                    | Tour
                     | Save
                     | SaveAs
                     | Quit

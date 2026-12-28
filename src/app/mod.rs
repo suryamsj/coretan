@@ -10,10 +10,12 @@ mod input;
 mod panels;
 mod present;
 mod preview;
+mod recent;
 mod report;
 mod settings;
 mod simulate;
 mod text_box;
+mod tour;
 
 #[cfg(test)]
 pub use compare::{Compare, Pick};
@@ -30,6 +32,7 @@ use crate::formats::export::Exporter;
 use crate::lang::{self, Lang};
 use crate::platform::library::Library;
 use crate::platform::menu::NativeMenu;
+use crate::platform::open_files;
 use crate::render::Textures;
 use crate::render::fonts::Fonts;
 use crate::ui::theme::{Skin, Theme, apply_theme, theme};
@@ -89,6 +92,8 @@ pub struct Prefs {
     /// Gaya awal untuk gambar baru.
     pub sketch: u8,
     pub font: Font,
+    /// Tur pertama kali sudah ditonton atau dilewati.
+    pub toured: bool,
 }
 
 impl Default for Prefs {
@@ -106,11 +111,13 @@ impl Default for Prefs {
             grid: true,
             sketch: 1,
             font: Font::Hand,
+            toured: false,
         }
     }
 }
 
 const PREFS_KEY: &str = "prefs";
+const RECENT_KEY: &str = "recent";
 
 impl App {
     pub fn new(ctx: &Context, doc: Doc) -> Self {
@@ -144,6 +151,9 @@ impl App {
     pub fn load_prefs(&mut self, ctx: &Context, storage: Option<&dyn Storage>) {
         if let Some(p) = storage.and_then(|s| eframe::get_value(s, PREFS_KEY)) {
             self.set_prefs(ctx, p);
+        }
+        if let Some(list) = storage.and_then(|s| eframe::get_value(s, RECENT_KEY)) {
+            self.session.recent = list;
         }
     }
 
@@ -216,6 +226,7 @@ impl App {
     fn sync_menu(&self, ctx: &Context) {
         if let Some(menu) = &self.menu {
             menu.sync(|c| self.status(ctx, c));
+            menu.set_recent(&self.recent_names());
         }
     }
 }
@@ -245,6 +256,7 @@ impl eframe::App for App {
         self.follow_system(&ctx);
         self.guard_close(&ctx);
         self.accept_dropped_files(&ctx);
+        self.open_from_outside(&ctx, open_files::take());
         for c in std::mem::take(&mut self.queue) {
             self.run(&ctx, c);
         }
@@ -255,7 +267,7 @@ impl eframe::App for App {
         } else {
             egui::CentralPanel::no_frame().show(ui, |ui| self.show_canvas(ui));
             self.show_panels(&ctx, &t);
-            self.show_starters(&ctx);
+            self.show_starters(&ctx, &t);
             self.show_find(&ctx, &t);
         }
         self.show_dialogs(&ctx, &t);
@@ -269,6 +281,9 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn Storage) {
         self.prefs.snap = self.editor.snap;
         eframe::set_value(storage, PREFS_KEY, &self.prefs);
+        // Nama file yang bukan Unicode nggak bisa ditulis, dan jangan sampai menggagalkan sisanya.
+        let recent: Vec<_> = self.session.recent.iter().filter(|p| p.to_str().is_some()).collect();
+        eframe::set_value(storage, RECENT_KEY, &recent);
     }
 
     fn on_exit(&mut self) {

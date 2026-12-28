@@ -22,6 +22,32 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundleIconFile</key><string>coretan</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleDocumentTypes</key><array>
+<dict>
+<key>CFBundleTypeName</key><string>Coretan diagram</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSHandlerRank</key><string>Owner</string>
+<key>CFBundleTypeIconFile</key><string>coretan</string>
+<key>LSItemContentTypes</key><array><string>app.coretan.diagram</string></array>
+</dict>
+<dict>
+<key>CFBundleTypeName</key><string>Diagram</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>CFBundleTypeExtensions</key><array>
+<string>drawio</string><string>excalidraw</string><string>mmd</string><string>mermaid</string>
+</array>
+</dict>
+</array>
+<key>UTExportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>app.coretan.diagram</string>
+<key>UTTypeDescription</key><string>Coretan diagram</string>
+<key>UTTypeIconFile</key><string>coretan</string>
+<key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+<key>UTTypeTagSpecification</key><dict>
+<key>public.filename-extension</key><array><string>coretan</string></array>
+</dict>
+</dict></array>
 <key>NSHumanReadableCopyright</key><string>MIT License</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

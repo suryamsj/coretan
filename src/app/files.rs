@@ -25,6 +25,8 @@ pub struct Session {
     pub path: Option<PathBuf>,
     pub pending: Option<Pending>,
     pub recovery: Option<Recovery>,
+    /// Terbaru di depan.
+    pub recent: Vec<PathBuf>,
     /// Nama awal untuk hasil import yang belum disimpan.
     suggested: Option<String>,
     /// Revisi terakhir yang sudah dicadangkan.
@@ -110,7 +112,10 @@ impl App {
             None => Doc::from_json(&s).map_err(explain).map(|d| self.load(d, Some(path.to_owned()), true)),
         });
         if let Err(e) = opened {
+            self.forget(path);
             self.notify(trf("Could not open {}: {}", &[&path.display(), &e]));
+        } else {
+            self.remember(path);
         }
     }
 
@@ -219,6 +224,7 @@ impl App {
             Ok(()) => {
                 self.editor.mark_saved();
                 self.session.path = Some(path.to_owned());
+                self.remember(path);
                 self.notify(tr("Saved"));
                 true
             }
