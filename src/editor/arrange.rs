@@ -23,10 +23,12 @@ impl Editor {
 
     /// `to`: -2 paling belakang, -1 mundur, 1 maju, 2 paling depan.
     pub fn reorder(&mut self, to: i32) {
-        let sel = self.selection.clone();
-        let v = self.elems_mut();
+        // Swimlane pindah bareng isinya.
+        let pools: Vec<Id> = self.selected().filter(|e| e.is_pool()).map(|e| e.id).collect();
+        let mut sel = self.selection.clone();
+        sel.extend(self.page_ref().with_contents(&pools));
         let is = |e: &Element| sel.contains(&e.id);
-        match to {
+        self.page_mut().keeping_pools(|v| match to {
             2 => v.sort_by_key(|e| is(e)),
             -2 => v.sort_by_key(|e| !is(e)),
             1 => (0..v.len().saturating_sub(1)).rev().for_each(|i| {
@@ -39,7 +41,7 @@ impl Editor {
                     v.swap(i, i - 1)
                 }
             }),
-        }
+        });
     }
 
     /// Unit yang diatur bareng: satu grup, atau satu elemen lepas (konektor nempel dilewati).
@@ -47,12 +49,13 @@ impl Editor {
         self.units_of(&self.selection)
     }
 
-    /// Isi kotak auto layout ikut kotaknya.
+    /// Isi kotak auto layout dan swimlane ikut kotaknya.
     pub fn units_of(&self, ids: &[Id]) -> Vec<(Vec<Id>, Rect)> {
         let page = self.page_ref();
+        let held: Vec<Id> = ids.iter().flat_map(|i| page.pool_contents(*i)).map(|c| c.0).collect();
         let mut out: Vec<(Option<Id>, Vec<Id>, Rect)> = vec![];
         for e in self.elems().iter().filter(|e| ids.contains(&e.id)) {
-            if page.stack_of(e.id).is_some_and(|s| ids.contains(&s)) {
+            if held.contains(&e.id) || page.stack_of(e.id).is_some_and(|s| ids.contains(&s)) {
                 continue;
             }
             if e.connector().is_some_and(|c| c.a.bind.is_some() || c.b.bind.is_some()) {

@@ -177,7 +177,8 @@ impl Sim {
     /// Yang diatur orangnya, atau tebakan dari logo, tulisan, lalu bentuknya.
     pub fn of(e: &Element) -> Option<Sim> {
         let (kind, _) = e.shape()?;
-        if matches!(kind, ShapeKind::Text | ShapeKind::Image | ShapeKind::Lifeline | ShapeKind::Note) {
+        use ShapeKind::*;
+        if matches!(kind, Text | Image | Lifeline | Note | Pool) {
             return None;
         }
         Some(Self::known(e).unwrap_or(Role::Service.defaults()))

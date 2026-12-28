@@ -40,6 +40,15 @@ impl Board {
         self.push(style, text, Kind::Shape { shape, rect, wrap: false })
     }
 
+    /// Swimlane dengan lajur mendatar yang sama tebal.
+    pub fn pool(&mut self, at: [f32; 4], lanes: &[&str], fill: Option<Rgb>) -> Id {
+        let id = self.shape(ShapeKind::Pool, at, "", fill);
+        let e = self.elems.last_mut().unwrap();
+        e.style.font_size = 16.0;
+        e.lanes = Some(new_lanes(true, lanes));
+        id
+    }
+
     pub fn text(&mut self, x: f32, y: f32, size: f32, text: &str) -> Id {
         let rect = Rect::from_min_size(pos2(x, y), vec2(10.0, size));
         let style = Style { font_size: size, ..self.look.clone() };

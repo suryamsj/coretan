@@ -34,8 +34,8 @@ impl Canvas {
         if !self.resizable(ed) || ed.tool != Tool::Select {
             return None;
         }
-        // Kotak auto layout selalu tegak.
-        if ed.single().is_some_and(|e| e.stack.is_some()) {
+        // Kotak auto layout dan swimlane selalu tegak.
+        if ed.single().is_some_and(|e| e.stack.is_some() || e.is_pool()) {
             return None;
         }
         let (_, angle) = ed.frame()?;
@@ -51,7 +51,10 @@ impl Canvas {
 
     /// Titik "+" di luar tiap sisi untuk bikin sambungan cepat.
     pub fn quick_dots(&self, ed: &Editor, id: Id) -> Option<[(Side, Pos2); 4]> {
-        let g = ed.get(id)?.geo().filter(|g| !matches!(g.kind, ShapeKind::Text | ShapeKind::Lifeline))?;
+        let g = ed
+            .get(id)?
+            .geo()
+            .filter(|g| !matches!(g.kind, ShapeKind::Text | ShapeKind::Lifeline | ShapeKind::Pool))?;
         let v = ed.view();
         Some(SIDES.map(|s| (s, v.to_screen(g.anchor(s)) + g.dir(s) * 22.0)))
     }
@@ -68,7 +71,9 @@ impl Canvas {
         let v = ed.view();
         ed.elems()
             .iter()
-            .filter_map(|e| Some((e.id, e.geo().filter(|g| g.kind != ShapeKind::Text)?.aabb())))
+            .filter_map(|e| {
+                Some((e.id, e.geo().filter(|g| !matches!(g.kind, ShapeKind::Text | ShapeKind::Pool))?.aabb()))
+            })
             .filter(|(_, r)| v.rect(*r).expand(30.0).contains(p))
             .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
             .map(|x| x.0)

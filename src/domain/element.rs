@@ -1,6 +1,7 @@
 //! Elemen di kanvas: shape, konektor, dan coretan bebas.
 use super::brand::Brand;
 use super::geometry::Geo;
+use super::lanes::Lanes;
 use super::shape::ShapeKind;
 use super::sim::Sim;
 use super::stack::Stack;
@@ -139,6 +140,9 @@ pub struct Element {
     /// Auto layout untuk isi kotak ini.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack: Option<Stack>,
+    /// Lajur-lajurnya, untuk `ShapeKind::Pool`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lanes: Option<Lanes>,
     /// Logo teknologi, id-nya di katalog `brand`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brand: Option<String>,
@@ -182,6 +186,7 @@ impl Element {
             image: None,
             step: None,
             stack: None,
+            lanes: None,
             brand: None,
             sim: None,
             locked: false,
@@ -192,7 +197,8 @@ impl Element {
     /// Semua tulisannya, termasuk yang di ujung konektor.
     pub fn texts(&self) -> impl Iterator<Item = &str> {
         let ends = self.connector().map(|c| c.ends.iter()).into_iter().flatten();
-        std::iter::once(&self.text).chain(ends).map(String::as_str).filter(|t| !t.is_empty())
+        let lanes = self.lanes.iter().flat_map(|l| l.list.iter().map(|l| &l.name));
+        std::iter::once(&self.text).chain(ends).chain(lanes).map(String::as_str).filter(|t| !t.is_empty())
     }
     pub fn logo(&self) -> Option<&'static Brand> {
         Brand::find(self.brand.as_deref()?)
@@ -203,7 +209,9 @@ impl Element {
     }
     /// Boleh diberi logo: semua shape yang punya label.
     pub fn takes_logo(&self) -> bool {
-        self.shape().is_some_and(|s| !matches!(s.0, ShapeKind::Text | ShapeKind::Image | ShapeKind::Lifeline))
+        self.shape().is_some_and(|s| {
+            !matches!(s.0, ShapeKind::Text | ShapeKind::Image | ShapeKind::Lifeline | ShapeKind::Pool)
+        })
     }
     pub fn shape(&self) -> Option<(ShapeKind, Rect)> {
         match &self.kind {

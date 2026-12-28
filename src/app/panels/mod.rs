@@ -1,6 +1,7 @@
 //! Panel yang mengambang di atas kanvas.
 mod columns;
 mod inspector;
+mod lanes;
 mod menu_button;
 pub mod palette;
 mod rail;

@@ -9,7 +9,10 @@ const PAD: f32 = 32.0;
 impl Editor {
     /// Jaga semua kotak tetap rapi. `held` = yang lagi diseret.
     pub fn settle(&mut self, held: &[Id]) {
-        self.doc.pages.iter_mut().for_each(|p| p.settle(held));
+        self.doc.pages.iter_mut().for_each(|p| {
+            p.settle_pools();
+            p.settle(held);
+        });
     }
 
     pub fn page_ref(&self) -> &Page {
@@ -189,13 +192,15 @@ impl Editor {
         true
     }
 
-    /// Pilihan tanpa yang kotaknya juga terpilih, urut baca.
+    /// Pilihan tanpa yang kotak atau swimlane-nya juga terpilih, urut baca.
     pub fn outermost(&self, ids: &[Id]) -> Vec<Id> {
         let page = self.page_ref();
+        let pools: Vec<Id> = ids.iter().flat_map(|i| page.pool_contents(*i)).map(|c| c.0).collect();
         let mut out: Vec<(Pos2, Id)> = ids
             .iter()
             .filter_map(|i| page.get(*i))
-            .filter(|e| stackable(e) && page.stack_of(e.id).is_none_or(|s| !ids.contains(&s)))
+            .filter(|e| stackable(e) && !pools.contains(&e.id))
+            .filter(|e| page.stack_of(e.id).is_none_or(|s| !ids.contains(&s)))
             .map(|e| (self.box_of(e).min, e.id))
             .collect();
         let far = |p: Pos2| vec2(p.x, p.y).dot(vec2(1.0, 1.0));

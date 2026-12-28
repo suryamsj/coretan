@@ -153,7 +153,11 @@ impl Exporter {
                         d(pts, *closed),
                         hex(*color)
                     ),
-                    Prim::Text { line, x, baseline, center, size, font, color, .. } => {
+                    Prim::Text { line, x, baseline, center, size, font, color, up, .. } => {
+                        let turn = match up {
+                            Some(p) => format!(" transform=\"rotate(-90 {:.2} {:.2})\"", p.x, p.y),
+                            None => turn.clone(),
+                        };
                         let f = &self.faces[Font::ALL.iter().position(|k| k == font).unwrap_or(0)];
                         let generic = ["cursive", "sans-serif", "monospace"][*font as usize];
                         writeln!(

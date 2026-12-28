@@ -29,6 +29,13 @@ pub enum Drag {
         insert: bool,
         start: Pos2,
     },
+    /// Geser batas lajur swimlane `id` setelah lajur `ix`.
+    Lane {
+        id: Id,
+        ix: usize,
+        start: Pos2,
+        orig: Vec<Element>,
+    },
     Marquee {
         start: Pos2,
         base: Vec<Id>,
@@ -147,6 +154,11 @@ impl Resize {
                 }
                 _ => e.scale(self.bounds, to),
             }
+            if let Some(l) = &mut e.lanes {
+                // Tepi yang ditarik mengubah lajur di sebelahnya; lajur lain diam.
+                let by = if l.down { self.bounds.min.y - to.min.y } else { self.bounds.min.x - to.min.x };
+                l.list[0].size = (l.list[0].size + by).max(LANE_MIN);
+            }
             if let Some(s) = &mut e.stack {
                 s.fixed = (s.fixed.0 || h.x != 0.0, s.fixed.1 || h.y != 0.0);
             }
@@ -233,6 +245,15 @@ impl Canvas {
                     } else if let Some(x) = c.via.get_mut(*ix) {
                         *x = q;
                     }
+                }
+            }
+            Drag::Lane { id, ix, start, orig } => {
+                let old = orig.iter().find(|e| e.id == *id).and_then(|e| e.lanes.as_ref());
+                let size = old.map(|l| l.list[*ix].size + if l.down { p.y - start.y } else { p.x - start.x });
+                apply(ed, orig, |_| ());
+                if let Some(size) = size {
+                    let size = if ed.snap { (size / GRID).round() * GRID } else { size };
+                    ed.page_mut().size_lane(*id, *ix, size);
                 }
             }
             Drag::Quick { from, side, start } => {
@@ -323,6 +344,10 @@ impl Canvas {
             Drag::Move(Move { moved: false, clicked, .. }) if !m.shift && !m.alt => {
                 ed.selection = ed.with_groups(&[clicked]);
             }
+            // Bagian dalam swimlane tembus untuk ditarik, tapi diklik biasa tetap memilihnya.
+            Drag::Marquee { start, .. } if ed.view().to_screen(start).distance(screen) < 4.0 && !m.shift => {
+                ed.selection = ed.with_groups(&ed.pool_at(start).into_iter().collect::<Vec<_>>());
+            }
             Drag::Quick { from, side, start } if start.distance(screen) <= 5.0 => ed.quick_clone(from, side),
             _ => {}
         }
@@ -342,6 +367,14 @@ fn stretch_new(ed: &mut Editor, id: Id, start: Pos2, p: Pos2, square: bool) {
     if let Some(Kind::Shape { rect, .. }) = ed.get_mut(id).map(|e| &mut e.kind) {
         *rect = Rect::from_two_pos(start, q);
     }
+    even_lanes(ed, id);
+}
+
+/// Selama digambar, lajurnya selalu dibagi rata.
+fn even_lanes(ed: &mut Editor, id: Id) {
+    if let Some(l) = ed.get_mut(id).and_then(|e| e.lanes.as_mut()) {
+        l.list.iter_mut().for_each(|l| l.size = 0.0);
+    }
 }
 
 /// Klik tanpa ditarik = shape ukuran bawaan di titik itu.
@@ -358,6 +391,7 @@ fn finish_new(ed: &mut Editor, id: Id, start: Pos2) {
     if let Some(Kind::Shape { rect, .. }) = ed.get_mut(id).map(|e| &mut e.kind) {
         *rect = new;
     }
+    even_lanes(ed, id);
     ed.drop_into_stack(id);
 }
 

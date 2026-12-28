@@ -44,14 +44,8 @@ pub fn org_chart(look: &Style) -> Vec<Element> {
 
 pub fn process(look: &Style) -> Vec<Element> {
     let mut b = Board::new(look);
-    for (i, lane) in [pick("Employee", "Karyawan"), pick("Manager", "Manajer"), pick("Finance", "Keuangan")]
-        .iter()
-        .enumerate()
-    {
-        let y = i as f32 * 160.0;
-        b.shape(ShapeKind::Rect, [0.0, y, 1000.0, 160.0], "", (i % 2 == 0).then_some(GRAY));
-        b.text(16.0, y + 12.0, 16.0, lane);
-    }
+    let lanes = [pick("Employee", "Karyawan"), pick("Manager", "Manajer"), pick("Finance", "Keuangan")];
+    b.pool([-30.0, 0.0, 1030.0, 480.0], &lanes, Some(GRAY));
     use Side::*;
     let start =
         b.shape(ShapeKind::Terminator, [60.0, 50.0, 140.0, 60.0], pick("Start", "Mulai"), Some(GREEN));

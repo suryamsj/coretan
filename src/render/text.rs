@@ -52,6 +52,7 @@ pub fn text_prims(
             size: st.font_size,
             font: st.font,
             color: st.text.unwrap_or(st.stroke),
+            up: None,
         });
     }
     let left = if center { x - g.size().x / 2.0 } else { x };

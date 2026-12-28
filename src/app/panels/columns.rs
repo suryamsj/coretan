@@ -19,7 +19,7 @@ const MENU: f32 = 40.0;
 
 /// Selagi fokus, yang tampil adalah ketikan aslinya. Kalau langsung dibaca balik dari tabel,
 /// spasi di ujung hilang sebelum kata berikutnya sempat diketik.
-fn field(ui: &mut Ui, value: &mut String, width: f32, hint: &str, label: &str) -> bool {
+pub fn field(ui: &mut Ui, value: &mut String, width: f32, hint: &str, label: &str) -> bool {
     let id = ui.scope_id().with(label);
     let focused = ui.memory(|m| m.has_focus(id));
     let draft = ui.data_mut(|d| d.get_temp::<String>(id)).filter(|_| focused);
@@ -30,7 +30,7 @@ fn field(ui: &mut Ui, value: &mut String, width: f32, hint: &str, label: &str) -
     ui.data_mut(|d| d.insert_temp(id, text.clone()));
     let changed = r.changed();
     if changed {
-        *value = text.replace(':', "");
+        *value = text;
     }
     changed
 }
@@ -77,6 +77,8 @@ fn row_fields(ui: &mut Ui, i: usize, row: &str, count: usize) -> Option<Change> 
             let named = field(ui, &mut c.name, room - KIND - 4.0, "name", "Column name");
             let typed = field(ui, &mut c.kind, KIND, "type", "Column type");
             if named || typed {
+                // Titik dua memisahkan nama dan tipenya, jadi nggak boleh ada di dalamnya.
+                (c.name, c.kind) = (c.name.replace(':', ""), c.kind.replace(':', ""));
                 change = Some(Change::Text(i, c.to_string()));
             }
         }

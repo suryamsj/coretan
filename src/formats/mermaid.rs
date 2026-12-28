@@ -32,6 +32,7 @@ fn rect(e: &Element) -> Rect {
 
 /// `None` kalau nggak ada shape sama sekali.
 pub fn write(elems: &[Element]) -> Option<Written> {
+    let elems = &lanes_as_boxes(elems);
     let mut page = Page { shapes: vec![], texts: vec![], links: vec![], loose: vec![], skipped: 0 };
     let bound = |b: Option<Bind>| b.map(|b| b.id).filter(|id| elems.iter().any(|e| e.id == *id));
     for e in elems {
@@ -65,6 +66,28 @@ pub fn write(elems: &[Element]) -> Option<Written> {
     } else {
         Some(flowchart(page))
     }
+}
+
+/// Mermaid nggak kenal swimlane, jadi tiap lajur yang ada isinya ditulis sebagai kotak pengelompok.
+fn lanes_as_boxes(elems: &[Element]) -> Vec<Element> {
+    let mut next = elems.iter().map(|e| e.id).max().unwrap_or(0);
+    let mut out = vec![];
+    for e in elems {
+        let Some(lanes) = e.lanes.as_ref().filter(|_| e.is_pool()) else {
+            out.push(e.clone());
+            continue;
+        };
+        for (i, lane) in lanes.list.iter().enumerate() {
+            let Some(rect) = e.lane_rect(i) else { continue };
+            let inside = |o: &Element| o.id != e.id && o.shape().is_some_and(|s| rect.contains_rect(s.1));
+            if elems.iter().any(inside) {
+                next += 1;
+                let kind = Kind::Shape { shape: ShapeKind::Rect, rect, wrap: false };
+                out.push(Element::new(next, e.style.clone(), &lane.name, kind));
+            }
+        }
+    }
+    out
 }
 
 /// Teks dalam tanda kutip.

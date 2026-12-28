@@ -2,7 +2,7 @@
 use super::Editor;
 use crate::domain::layout::{Flow, arrange};
 use crate::domain::*;
-use egui::{Rect, Vec2};
+use egui::{Rect, Vec2, pos2};
 use std::collections::HashMap;
 
 /// Yang dipindah bareng: satu shape atau satu grup, plus benda lepas yang ada di dalamnya.
@@ -15,12 +15,19 @@ impl Editor {
     /// Rapikan pilihan (kalau lebih dari satu), atau sehalaman. Return false kalau nggak ada
     /// yang tersambung.
     pub fn tidy(&mut self, flow: Flow) -> bool {
+        let laned = self.tidy_lanes();
         let whole = self.selection.len() < 2;
         let ids: Vec<Id> =
             self.elems().iter().filter(|e| whole || self.selection.contains(&e.id)).map(|e| e.id).collect();
-        let (units, links) = self.connected_units(&self.page_ref().with_contents(&self.with_groups(&ids)));
+        // Isi swimlane sudah dirapikan di lajurnya masing-masing.
+        let page = self.page_ref();
+        let held: Vec<Id> =
+            page.elements.iter().flat_map(|e| page.pool_contents(e.id)).map(|c| c.0).collect();
+        let mut ids = page.with_contents(&self.with_groups(&ids));
+        ids.retain(|i| !held.contains(i));
+        let (units, links) = self.connected_units(&ids);
         if links.is_empty() {
-            return false;
+            return laned;
         }
         let before = units.iter().fold(Rect::NOTHING, |a, u| a.union(u.rect));
         let sizes: Vec<Vec2> = units.iter().map(|u| u.rect.size()).collect();
@@ -56,6 +63,61 @@ impl Editor {
             }
         }
         true
+    }
+
+    /// Rapikan isi swimlane searah lajurnya. Tiap benda tetap di lajurnya sendiri.
+    fn tidy_lanes(&mut self) -> bool {
+        let whole = self.selection.len() < 2;
+        let chosen = self.page_ref().with_contents(&self.selection);
+        let pools: Vec<Id> = self.elems().iter().filter(|e| e.is_pool()).map(|e| e.id).collect();
+        let mut done = false;
+        for id in pools {
+            let contents = self.page_ref().pool_contents(id);
+            if !whole && !contents.iter().any(|c| chosen.contains(&c.0)) {
+                continue;
+            }
+            let lane_of: HashMap<Id, usize> = contents.iter().copied().collect();
+            let ids: Vec<Id> = contents.iter().map(|c| c.0).collect();
+            let (units, links) = self.connected_units(&ids);
+            let Some(pool) = self.get(id).filter(|_| !links.is_empty()).cloned() else { continue };
+            let Some(down) = pool.lanes.as_ref().map(|l| l.down) else { continue };
+            let sizes: Vec<Vec2> = units.iter().map(|u| u.rect.size()).collect();
+            let pairs: Vec<(usize, usize)> = links.iter().map(|l| l.1).collect();
+            let flow = if down { Flow::Right } else { Flow::Down };
+            let placed = arrange(&sizes, &pairs, flow, 80.0);
+            let span = |r: Rect| if down { (r.min.x, r.max.x) } else { (r.min.y, r.max.y) };
+            let mut order: Vec<usize> = (0..units.len()).collect();
+            order.sort_by(|a, b| span(placed.rects[*a]).0.total_cmp(&span(placed.rects[*b]).0));
+            // Yang selajur nggak boleh bertumpuk, jadi yang belakangan digeser menjauh.
+            let mut free: HashMap<usize, f32> = HashMap::new();
+            let mut by = HashMap::new();
+            let mut reach = 0f32;
+            for i in order {
+                let lane = units[i].ids.iter().find_map(|id| lane_of.get(id)).copied().unwrap_or(0);
+                let (Some(area), Some(head)) = (pool.lane_rect(lane), pool.lane_head(lane)) else { continue };
+                let (lo, hi) = span(placed.rects[i]);
+                let lo2 = (span(head).1 + 40.0 + lo).max(free.get(&lane).copied().unwrap_or(f32::MIN));
+                let hi2 = lo2 + hi - lo;
+                free.insert(lane, hi2 + 60.0);
+                reach = reach.max(hi2 + 40.0);
+                let mid = (lo2 + hi2) / 2.0;
+                let to = if down { pos2(mid, area.center().y) } else { pos2(area.center().x, mid) };
+                by.extend(units[i].ids.iter().map(|id| (*id, to - units[i].rect.center())));
+            }
+            if let Some(Kind::Shape { rect, .. }) = self.get_mut(id).map(|e| &mut e.kind) {
+                if down { rect.max.x = rect.max.x.max(reach) } else { rect.max.y = rect.max.y.max(reach) }
+            }
+            self.page_mut().shift_each(&by);
+            for (link, _) in links {
+                let Some(c) = self.get_mut(link).and_then(|e| e.connector_mut()) else { continue };
+                c.via.clear();
+                for b in [&mut c.a.bind, &mut c.b.bind].into_iter().flatten() {
+                    b.side = None;
+                }
+            }
+            done = true;
+        }
+        done
     }
 
     /// Unit yang punya konektor di antara `ids`, dan konektornya sebagai pasangan nomor unit.

@@ -8,6 +8,7 @@ mod find;
 mod geometry;
 mod import;
 mod interface;
+mod lanes;
 mod language;
 mod layout;
 mod present;

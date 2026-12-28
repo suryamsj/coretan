@@ -130,7 +130,7 @@ impl App {
             if ed.step_in_stack(x, y) {
                 return;
             }
-            let ids = ed.selection.clone();
+            let ids = ed.page_ref().with_contents(&ed.selection);
             ed.shift(&ids, vec2(x, y) * step);
         };
         match key {

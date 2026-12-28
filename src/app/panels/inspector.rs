@@ -343,6 +343,11 @@ impl App {
         {
             ui.push_id(e.id, |ui| self.columns(ui, e.id, t));
         }
+        if let [e] = &sel[..]
+            && e.is_pool()
+        {
+            ui.push_id(e.id, |ui| self.lanes_form(ui, e, t));
+        }
         form.color(ui);
         if shapes {
             form.fill(ui);
@@ -443,7 +448,7 @@ impl App {
     }
 
     fn rotation(&mut self, ui: &mut Ui, sel: &[Element], t: &Theme) {
-        if sel.iter().all(|e| e.connector().is_some() || e.stack.is_some()) {
+        if sel.iter().all(|e| e.connector().is_some() || e.stack.is_some() || e.is_pool()) {
             return;
         }
         let now = if let [e] = sel { e.angle.to_degrees() } else { 0.0 };

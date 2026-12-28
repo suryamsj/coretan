@@ -13,6 +13,8 @@ pub enum Part {
     Label,
     Start,
     End,
+    /// Nama lajur swimlane.
+    Lane(usize),
 }
 
 impl Part {
@@ -23,6 +25,7 @@ impl Part {
             Part::Label => c.label,
             Part::Start => c.ends[0],
             Part::End => c.ends[1],
+            Part::Lane(i) => c.elem.lane_head(i).unwrap_or(Rect::NOTHING),
         }
     }
 
@@ -31,6 +34,7 @@ impl Part {
             Part::Label => Some(&mut e.text),
             Part::Start => Some(&mut e.connector_mut()?.ends[0]),
             Part::End => Some(&mut e.connector_mut()?.ends[1]),
+            Part::Lane(i) => Some(&mut e.lanes.as_mut()?.list.get_mut(i)?.name),
         }
     }
 }
@@ -59,9 +63,12 @@ impl Editor {
         self.tool = Tool::Select;
     }
 
-    /// Tulisan konektor yang dimaksud orang di titik `p`: yang di ujung kalau dekat ujungnya.
+    /// Tulisan yang dimaksud orang di titik `p`: nama lajur, atau yang di ujung konektor kalau dekat ujungnya.
     pub fn part_at(&self, id: Id, p: Pos2) -> Part {
         let (Some(c), Some(e)) = (self.scene.get(id), self.get(id)) else { return Part::Label };
+        if let Some((i, true)) = e.lane_at(p) {
+            return Part::Lane(i);
+        }
         if e.connector().is_none() || c.label.contains(p) {
             return Part::Label;
         }

@@ -17,7 +17,19 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
         let t = if edit.text.is_empty() { " " } else { &edit.text };
         layout(&ctx, &e.style, t, wrap).size()
     };
+    let strip = match edit.part {
+        Part::Lane(i) => e.lane_head(i),
+        _ => e.pool_title(),
+    };
     let (area, halign) = match &e.kind {
+        Kind::Shape { shape: ShapeKind::Pool, rect, .. } => {
+            // Selalu mendatar supaya enak diketik, walau hasilnya nanti ditulis ke atas.
+            let r = strip.unwrap_or(Rect::from_min_size(rect.min, vec2(rect.width(), 30.0)));
+            let size = size(f32::INFINITY) + vec2(e.style.font_size * 2.0, 0.0);
+            let left = r.min.x + 8.0;
+            let x = if r.width() > size.x + 16.0 { r.center().x - size.x / 2.0 } else { left };
+            (Rect::from_min_size(pos2(x, r.center().y - size.y / 2.0), size), Align::Min)
+        }
         Kind::Shape { shape: ShapeKind::Text, rect, wrap } => {
             let w = if *wrap { rect.width() } else { size(f32::INFINITY).x + e.style.font_size };
             (Rect::from_min_size(rect.min, vec2(w, size(w).y)), Align::Min)
@@ -47,7 +59,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
     };
     let r = v.rect(area);
     // Tab: selesai mengetik, lanjut ke shape berikutnya.
-    let grows = e.shape().is_some() && !e.is_text() && !e.is_lifeline();
+    let grows = e.shape().is_some() && !e.is_text() && !e.is_lifeline() && !e.is_pool();
     let tab = grows.then(|| {
         ui.input_mut(|i| {
             let sibling = i.consume_key(Modifiers::SHIFT, Key::Tab);
@@ -56,6 +68,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
     });
     let tab = tab.flatten();
     edit.rect = r;
+    if e.is_pool() {
+        ui.painter_at(ed.canvas).rect_filled(r.expand(4.0), 4.0, themed([232, 236, 240], dark));
+    }
     let id = egui::Id::unique("coretan-edit");
     let out = ui
         .scope_builder(egui::UiBuilder::new().max_rect(r.expand2(vec2(1.0, 40.0))), |ui| {
@@ -79,6 +94,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
         Part::Label => "Label text",
         Part::Start => "Start label",
         Part::End => "End label",
+        Part::Lane(_) => "Lane name",
     };
     name(ui, id, label);
     if edit.focus {

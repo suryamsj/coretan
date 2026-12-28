@@ -49,6 +49,8 @@ pub enum Prim {
         size: f32,
         font: Font,
         color: Rgb,
+        /// Dibaca dari bawah ke atas: diputar seperempat lingkaran berporos di titik ini.
+        up: Option<Pos2>,
     },
 }
 
@@ -124,13 +126,21 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
             if copies > 1 {
                 bounds = bounds.union(copies_behind(&mut out, e, *shape, *rect, copies));
             }
-            let paths = shape.strokes(*rect, title_height(st));
-            fill_shape(&mut out, &mut rng, st, &paths);
+            let mut paths = shape.strokes(*rect, title_height(st));
+            if e.is_pool() {
+                paths.truncate(1);
+                lane_heads(&mut out, &mut rng, e);
+            } else {
+                fill_shape(&mut out, &mut rng, st, &paths);
+            }
             if let Some(key) = &e.image {
                 out.push(Prim::Image { key: key.clone(), rect: *rect });
             }
             for p in &paths {
                 stroke_path(&mut out, &mut rng, st, p);
+            }
+            if e.is_pool() {
+                lane_prims(ctx, &mut out, &mut rng, e);
             }
             let (logo, area) = label_layout(ctx, e, &e.text).unwrap_or((None, *rect));
             if let (Some(rect), Some(brand)) = (logo, e.logo()) {
@@ -138,6 +148,7 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
             }
             if !e.text.is_empty() {
                 label = match shape {
+                    ShapeKind::Pool => e.pool_title().unwrap_or(Rect::NOTHING),
                     _ if e.stack.is_some() => {
                         text_prims(ctx, &mut out, st, &e.text, area, Align2::LEFT_TOP, area.width())
                     }
@@ -253,6 +264,37 @@ pub fn end_label_area(ctx: &Context, e: &Element, path: &[Pos2], first: bool, te
     let head = if first { c.a.head } else { c.b.head };
     let off = if head == Head::None { 3.0 } else { 3.0 + (9.0 + e.style.width * 2.2) * 0.5 };
     Rect::from_center_size(tip + dir * (8.0 + reach(dir)) + side * (off + reach(side)), size)
+}
+
+/// Warna isian swimlane cuma dipakai di bagian namanya, supaya isi lajurnya tetap terbaca.
+fn lane_heads(out: &mut Vec<Prim>, rng: &mut Rng, e: &Element) {
+    let heads = e.pool_title().into_iter().chain((0..e.lane_count()).filter_map(|i| e.lane_head(i)));
+    for r in heads {
+        let pts = vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+        fill_shape(out, rng, &e.style, &[Path::polygon(pts)]);
+    }
+}
+
+/// Garis antar lajur, judul, dan nama tiap lajurnya. Nama lajur mendatar ditulis dari bawah ke atas.
+fn lane_prims(ctx: &Context, out: &mut Vec<Prim>, rng: &mut Rng, e: &Element) {
+    let st = &e.style;
+    for line in e.lane_lines() {
+        stroke_path(out, rng, st, &Path::line(line.to_vec()));
+    }
+    let Some(lanes) = &e.lanes else { return };
+    let names = lanes.list.iter().enumerate().filter_map(|(i, l)| Some((l.name.as_str(), e.lane_head(i)?)));
+    for (text, r) in e.pool_title().map(|r| (e.text.as_str(), r)).into_iter().chain(names) {
+        let text = text.replace('\n', " ");
+        let long = if lanes.down { r.height() } else { r.width() };
+        let text = elided(ctx, st, text.trim(), long - 12.0);
+        let from = out.len();
+        text_prims(ctx, out, st, &text, r, Align2::CENTER_CENTER, f32::INFINITY);
+        for p in &mut out[from..] {
+            if let Prim::Text { up, .. } = p {
+                *up = lanes.down.then_some(r.center());
+            }
+        }
+    }
 }
 
 /// Fill ikut bentuk pertama (kepala, untuk Actor).
@@ -453,7 +495,7 @@ struct Wall {
 fn walls(elems: &[Element]) -> Vec<Wall> {
     let shapes: Vec<Wall> = elems
         .iter()
-        .filter(|e| !e.is_text() && !e.is_lifeline())
+        .filter(|e| !e.is_text() && !e.is_lifeline() && !e.is_pool())
         .filter_map(|e| Some(Wall { id: e.id, rect: e.geo()?.body() }))
         .collect();
     let bound: HashSet<Id> = elems

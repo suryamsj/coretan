@@ -87,12 +87,25 @@ impl Editor {
         if self.snap { pos2((p.x / GRID).round() * GRID, (p.y / GRID).round() * GRID) } else { p }
     }
 
+    /// Swimlane terdalam di titik `p`.
+    pub fn pool_at(&self, p: Pos2) -> Option<Id> {
+        let pools = self.elems().iter().filter(|e| e.is_pool()).filter_map(|e| Some((e.id, e.shape()?.1)));
+        let here = pools.filter(|x| x.1.contains(p));
+        here.min_by(|a, b| a.1.area().total_cmp(&b.1.area())).map(|x| x.0)
+    }
+
     pub fn hit(&self, p: Pos2) -> Option<Id> {
         let tol = 7.0 / self.view().zoom;
         let mut fallback: Option<(f32, Id)> = None;
         for e in self.elems().iter().rev() {
             let Some(c) = self.scene.get(e.id) else { continue };
             if !c.bounds.expand(tol + e.style.width).contains(p) {
+                continue;
+            }
+            if e.is_pool() {
+                if e.pool_grip(p, tol) {
+                    return Some(e.id);
+                }
                 continue;
             }
             let geo = e.geo();

@@ -19,6 +19,7 @@ mod document;
 mod element;
 pub mod geometry;
 pub mod images;
+mod lanes;
 pub mod layout;
 mod reveal;
 mod shape;
@@ -29,6 +30,7 @@ mod table;
 
 pub use document::*;
 pub use element::*;
+pub use lanes::*;
 pub use reveal::*;
 pub use shape::*;
 pub use stack::*;

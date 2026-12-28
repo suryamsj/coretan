@@ -103,7 +103,9 @@ impl Editor {
 
     /// Shape terpilih, kalau bisa punya cabang.
     pub fn growable(&self) -> Option<Id> {
-        self.single().filter(|e| e.shape().is_some() && !e.is_text() && !e.is_lifeline()).map(|e| e.id)
+        self.single()
+            .filter(|e| e.shape().is_some() && !e.is_text() && !e.is_lifeline() && !e.is_pool())
+            .map(|e| e.id)
     }
 
     fn grow_and_edit(&mut self, from: Id, side: Side, like: Id, link: Option<Id>) -> bool {

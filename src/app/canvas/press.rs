@@ -65,7 +65,9 @@ impl Canvas {
     }
 
     fn press_select(&mut self, ed: &mut Editor, screen: Pos2, p: Pos2, m: Modifiers) {
-        let grabbed = connector_handle(ed, screen).or_else(|| self.shape_handle(ed, screen, p));
+        let grabbed = connector_handle(ed, screen)
+            .or_else(|| self.shape_handle(ed, screen, p))
+            .or_else(|| lane_handle(ed, p));
         if let Some(drag) = grabbed {
             self.drag = drag;
             return;
@@ -112,6 +114,24 @@ impl Canvas {
         let (side, _) = dots.into_iter().find(|(_, q)| q.distance(screen) < GRAB)?;
         Some(Drag::Quick { from, side, start: screen })
     }
+}
+
+/// Batas antar lajur di swimlane yang lagi dipilih.
+fn lane_handle(ed: &Editor, p: Pos2) -> Option<Drag> {
+    let (id, ix) = lane_border(ed, p)?;
+    let inside = ed.page_ref().with_contents(&[id]);
+    // Garis yang menempel ke isinya ikut dicatat, karena belokannya bisa berubah.
+    let touches = |e: &&Element| {
+        let bound = |c: &Connector| [c.a, c.b].iter().any(|e| e.bind.is_some_and(|b| inside.contains(&b.id)));
+        inside.contains(&e.id) || e.connector().is_some_and(bound)
+    };
+    let orig = ed.elems().iter().filter(touches).cloned().collect();
+    Some(Drag::Lane { id, ix, start: p, orig })
+}
+
+pub fn lane_border(ed: &Editor, p: Pos2) -> Option<(Id, usize)> {
+    let e = ed.single().filter(|_| ed.tool == Tool::Select)?;
+    Some((e.id, e.lane_border(p, 5.0 / ed.view().zoom)?))
 }
 
 /// Ujung atau titik belok konektor terpilih yang ada di bawah kursor.

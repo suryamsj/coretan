@@ -76,9 +76,9 @@ fn stretches(e: &Element) -> bool {
         })
 }
 
-/// Bisa jadi isi. Konektor yang menempel mengikuti shape-nya sendiri.
+/// Bisa jadi isi. Konektor yang menempel mengikuti shape-nya sendiri, dan swimlane punya isinya sendiri.
 pub fn stackable(e: &Element) -> bool {
-    e.connector().is_none_or(|c| c.a.bind.is_none() && c.b.bind.is_none())
+    !e.is_pool() && e.connector().is_none_or(|c| c.a.bind.is_none() && c.b.bind.is_none())
 }
 
 fn axis(down: bool, v: Vec2) -> (f32, f32) {
@@ -252,6 +252,7 @@ impl Page {
             if let Some(s) = self.get(out[i]).and_then(|e| e.stack.as_ref()) {
                 out.extend(s.items.iter().filter(|id| seen.insert(**id)));
             }
+            out.extend(self.pool_contents(out[i]).into_iter().map(|c| c.0).filter(|id| seen.insert(*id)));
             i += 1;
         }
         out

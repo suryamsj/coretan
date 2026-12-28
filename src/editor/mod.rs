@@ -19,6 +19,7 @@ pub use viewport::GRID;
 use crate::domain::images::{self, Blob};
 use crate::domain::sim::Role;
 use crate::domain::*;
+use crate::lang::trf;
 use crate::render::{Scene, View};
 pub use arrange::Edit;
 use egui::{Pos2, Rect, Vec2, vec2};
@@ -147,7 +148,18 @@ impl Editor {
     }
 
     pub fn add_shape(&mut self, shape: ShapeKind, rect: Rect) -> Id {
-        self.add(Kind::Shape { shape, rect, wrap: false })
+        let id = self.add(Kind::Shape { shape, rect, wrap: false });
+        if shape == ShapeKind::Pool {
+            let names = [1, 2, 3].map(|n| trf("Lane {}", &[&n]));
+            let lanes = new_lanes(true, &names.each_ref().map(String::as_str));
+            if let Some(e) = self.get_mut(id) {
+                e.lanes = Some(lanes);
+                e.style.font_size = e.style.font_size.min(16.0);
+            }
+            // Yang sudah ada di tempat itu langsung jadi isinya.
+            self.elems_mut().rotate_right(1);
+        }
+        id
     }
 
     pub fn add_connector(&mut self, a: End, b: End) -> Id {
