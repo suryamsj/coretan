@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::domain::{Date, Element, MAX_DAYS, MAX_TASKS, Task};
 use crate::lang::tr;
 use crate::ui::theme::Theme;
-use crate::ui::widgets::{heading, menu_item, name, row};
+use crate::ui::widgets::{menu_item, name, row};
 use egui::{Button, DragValue, RichText, Ui, vec2};
 
 /// Diterapkan setelah semua barisnya tampil.
@@ -30,7 +30,7 @@ impl App {
         ui.add_space(4.0);
         ui.checkbox(&mut workdays, tr("Skip weekends"));
 
-        heading(ui, "Tasks", t);
+        ui.add_space(6.0);
         let mut change = None;
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
         for i in 0..g.tasks.len() {

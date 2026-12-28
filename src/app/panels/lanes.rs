@@ -5,7 +5,7 @@ use crate::domain::Element;
 use crate::lang::{tr, trf};
 use crate::ui::icons::Icon;
 use crate::ui::theme::Theme;
-use crate::ui::widgets::{heading, icon_choices, menu_item, name, row};
+use crate::ui::widgets::{icon_choices, menu_item, name, row};
 use egui::{Button, RichText, Ui, vec2};
 
 enum Change {
@@ -36,7 +36,7 @@ impl App {
             self.editor.page_mut().turn_lanes(e.id);
         }
 
-        heading(ui, "Lanes", t);
+        ui.add_space(10.0);
         let count = lanes.list.len();
         let mut change = None;
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);

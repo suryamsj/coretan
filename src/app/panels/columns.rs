@@ -3,7 +3,7 @@ use crate::app::App;
 use crate::domain::{Column, Id, is_divider};
 use crate::lang::tr;
 use crate::ui::theme::Theme;
-use crate::ui::widgets::{heading, menu_item, name};
+use crate::ui::widgets::{menu_item, name};
 use egui::{Button, FontId, RichText, TextEdit, Ui, vec2};
 
 /// Perubahan yang diminta; dijalankan setelah semua barisnya tampil.
@@ -37,7 +37,6 @@ pub fn field(ui: &mut Ui, value: &mut String, width: f32, hint: &str, label: &st
 
 impl App {
     pub fn columns(&mut self, ui: &mut Ui, id: Id, t: &Theme) {
-        heading(ui, "Columns", t);
         let rows = self.editor.table_rows(id);
         let mut change = None;
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);

@@ -648,6 +648,8 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Try the example", "Coba contohnya"),
     ("Simulation", "Simulasi"),
     ("Style", "Gaya"),
+    ("Layout", "Tata letak"),
+    ("Path", "Jalur"),
     ("Only for system diagrams: point an arrow from a client to a server or database", "Cuma untuk diagram sistem: tarik panah dari client ke server atau database"),
     ("Down", "Mati"),
     ("How many copies are broken right now", "Berapa salinan yang lagi rusak"),

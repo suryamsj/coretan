@@ -19,6 +19,8 @@ App diagram desktop, 100% Rust (egui): gaya coretan Excalidraw, konektor dan sha
   UML kayak inheritance dan composition. Kedua ujung garis juga bisa dikasih tulisan sendiri.
 - Swimlane beneran: lajurnya bisa ditambah, dipindah, dan diputar, dan isinya ikut.
 - Gantt chart: batang pekerjaan ditarik langsung di kanvas, lengkap dengan ketergantungan dan hari kerja.
+- Pengaturan khusus tiap diagram (kolom, lajur, pekerjaan, konektor, simulasi) punya tab sendiri di panel kanan,
+  terpisah dari gaya umumnya.
 - Kunci objek (⌘⇧K) biar latar nggak ikut kegeser. Diklik tetap kepilih, jadi gampang dibuka lagi.
 - Tautan: shape bisa ngarah ke halaman lain atau alamat web. Bisa diklik juga pas presentasi, dan ikut ke SVG.
 - Tampilan rapi atau coretan.
