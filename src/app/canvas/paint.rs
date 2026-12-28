@@ -4,6 +4,7 @@ use super::handles::{GRAB, HANDLES};
 use super::{Canvas, Look};
 use crate::domain::Kind;
 use crate::editor::{Editor, GRID, SIDES, Tool};
+use crate::lang::tr;
 use crate::render::paint::paint as paint_element;
 use crate::render::text::family;
 use crate::ui::theme::{Theme, theme};
@@ -54,14 +55,14 @@ fn empty_hint(p: &Painter, r: Rect, t: &Theme) {
     p.text(
         c - vec2(0.0, 22.0),
         Align2::CENTER_CENTER,
-        "Drag a shape in, or press R and draw",
+        tr("Drag a shape in, or press R and draw"),
         FontId::new(24.0, family(crate::domain::Font::Hand)),
         t.muted,
     );
     p.text(
         c + vec2(0.0, 14.0),
         Align2::CENTER_CENTER,
-        "Double-click for text. A connects shapes, P draws freehand, ? lists every shortcut.",
+        tr("Double-click for text. A connects shapes, P draws freehand, ? lists every shortcut."),
         FontId::proportional(13.5),
         t.muted,
     );
@@ -192,6 +193,18 @@ impl Canvas {
         if let Some((b, g)) = target.and_then(|b| Some((b, ed.get(b.id)?.geo()?))) {
             let pts = g.outline().iter().map(|q| v.to_screen(*q)).collect();
             p.add(Shape::closed_line(pts, Stroke::new(4.0, t.accent.gamma_multiply(0.3))));
+            if let Some(row) = b.row {
+                let e = ed.get(b.id);
+                if let Some(r) = e.and_then(|e| e.row_rect(row)) {
+                    let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+                    let pts = pts.map(|q| v.to_screen(g.place(q))).to_vec();
+                    let fill = t.accent.gamma_multiply(0.18);
+                    p.add(Shape::convex_polygon(pts, fill, Stroke::NONE));
+                } else if let Some(y) = e.and_then(|e| e.row_middle(row)) {
+                    knob(p, t, v.to_screen(g.place(pos2(g.rect.center().x, y))), 5.0, true);
+                }
+                return;
+            }
             for s in SIDES {
                 let on = b.side == Some(s);
                 knob(p, t, v.to_screen(g.anchor(s)), if on { 6.5 } else { 4.0 }, on);

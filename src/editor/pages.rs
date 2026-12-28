@@ -2,6 +2,7 @@
 use super::Editor;
 use crate::domain::*;
 use crate::editor::DEFAULT_VIEW;
+use crate::lang::trf;
 
 impl Editor {
     pub fn go_to_page(&mut self, i: usize) {
@@ -11,8 +12,10 @@ impl Editor {
     }
 
     pub fn add_page(&mut self) {
-        let name =
-            (1..).map(|n| format!("Page {n}")).find(|n| self.doc.pages.iter().all(|p| p.name != *n)).unwrap();
+        // Nomornya nggak dipakai ulang walau bahasanya sudah diganti.
+        let taken = |n: &u32| self.doc.pages.iter().any(|p| p.default_number() == Some(*n));
+        let n = (1..).find(|n| !taken(n)).unwrap_or(1);
+        let name = trf("Page {}", &[&n]);
         self.doc.pages.push(Page { name, elements: vec![] });
         self.views.push(DEFAULT_VIEW);
         self.go_to_page(self.doc.pages.len() - 1);

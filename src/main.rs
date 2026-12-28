@@ -5,6 +5,7 @@ mod command;
 mod domain;
 mod editor;
 mod formats;
+mod lang;
 mod platform;
 mod render;
 mod templates;
@@ -13,7 +14,7 @@ mod tests;
 mod ui;
 
 use app::{App, Pending};
-use platform::{menu::NativeMenu, recovery::Recovery};
+use platform::{library::Library, menu::NativeMenu, recovery::Recovery};
 use ui::app_icon;
 
 const APP_NAME: &str = "Coretan";
@@ -36,6 +37,7 @@ fn start(cc: &eframe::CreationContext<'_>, file: Option<String>) -> App {
     app.load_prefs(&cc.egui_ctx, cc.storage);
     app.menu = NativeMenu::install(cc);
     app.session.recovery = eframe::storage_dir(APP_NAME).and_then(|d| Recovery::open(&d));
+    app.library = eframe::storage_dir(APP_NAME).map(|d| Library::new(&d));
     app.restore();
     if let Some(path) = file {
         app.request(&cc.egui_ctx, Pending::Open(Some(path.into())));

@@ -2,9 +2,11 @@
 mod arrange;
 mod clipboard;
 mod connect;
+mod grow;
 mod history;
 mod labels;
 mod pages;
+mod table;
 mod tidy;
 mod viewport;
 
@@ -139,6 +141,7 @@ impl Editor {
             text: String::new(),
             angle: 0.0,
             image: None,
+            step: None,
             kind,
         });
         id

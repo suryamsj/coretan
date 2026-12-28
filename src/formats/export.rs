@@ -3,6 +3,7 @@ use super::image_file::data_url;
 use super::pdf;
 use crate::domain::images::Images;
 use crate::domain::{Element, Font, Rgb};
+use crate::lang::tr;
 use crate::render::fonts::Fonts;
 use crate::render::scene::{Paint, Prim, Scene};
 use egui::{Pos2, Rect};
@@ -187,7 +188,7 @@ impl Exporter {
         let scale = scale.min(16_000.0 / size.width().max(size.height()));
         let dim = |v: f32| ((v * scale).ceil() as u32).max(1);
         let mut pix = tiny_skia::Pixmap::new(dim(size.width()), dim(size.height()))
-            .ok_or("Drawing is too large to export")?;
+            .ok_or_else(|| tr("Drawing is too large to export"))?;
         resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pix.as_mut());
         pix.encode_png().map_err(|e| e.to_string())
     }

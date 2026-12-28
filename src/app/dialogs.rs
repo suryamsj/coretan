@@ -4,6 +4,7 @@ use super::gallery::Gallery;
 use super::text_box::TextBox;
 use crate::command::Command;
 use crate::editor::Tool;
+use crate::lang::{tr, trf};
 use crate::ui::theme::Theme;
 use egui::{
     Align2, Area, Button, Context, Frame, Grid, Id, LayerId, Margin, Modal, Order, Rect, RichText, Shape,
@@ -16,6 +17,8 @@ pub enum Dialog {
     Help,
     Templates(Gallery),
     FromText(TextBox),
+    /// Nama yang lagi diketik.
+    SaveTemplate(String),
 }
 
 pub fn modal<R>(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui) -> R) -> egui::ModalResponse<R> {
@@ -39,6 +42,7 @@ impl App {
                 }
             }
             Some(Dialog::Templates(g)) => self.gallery(ctx, t, g),
+            Some(Dialog::SaveTemplate(s)) => self.save_template_dialog(ctx, t, s),
             Some(Dialog::FromText(b)) => self.text_box(ctx, t, b),
             None => {}
         }
@@ -56,8 +60,8 @@ impl App {
             ui.horizontal(|ui| {
                 let button =
                     |ui: &mut Ui, s: &str| ui.add(Button::new(s).min_size(vec2(0.0, 30.0))).clicked();
-                let templates = button(ui, "Browse templates").then_some(Command::Templates);
-                templates.or(button(ui, "Diagram from text").then_some(Command::FromText))
+                let templates = button(ui, tr("Browse templates")).then_some(Command::Templates);
+                templates.or(button(ui, tr("Diagram from text")).then_some(Command::FromText))
             })
             .inner
         });
@@ -99,14 +103,14 @@ impl App {
         let (mut proceed, mut cancel) = (false, false);
         let r = modal(ctx, "unsaved", |ui| {
             ui.set_width(340.0);
-            ui.label(RichText::new(format!("Save changes to {}?", self.doc_name())).size(16.0).strong());
-            ui.label("If you don't save, the changes since your last save are gone.");
+            ui.label(RichText::new(trf("Save changes to {}?", &[&self.doc_name()])).size(16.0).strong());
+            ui.label(tr("If you don't save, the changes since your last save are gone."));
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                let save = Button::new(RichText::new("Save").color(t.paper)).fill(t.accent);
+                let save = Button::new(RichText::new(tr("Save")).color(t.paper)).fill(t.accent);
                 proceed = ui.add(save).clicked() && self.save_file(false);
-                proceed |= ui.button("Don't save").clicked();
-                cancel = ui.button("Cancel").clicked();
+                proceed |= ui.button(tr("Don't save")).clicked();
+                cancel = ui.button(tr("Cancel")).clicked();
             });
         });
         if proceed {
@@ -123,33 +127,36 @@ impl App {
 fn shortcut_list(ui: &mut Ui) -> bool {
     let cmd = if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" };
     let rows = [
-        ("V  H  E".into(), "Select, pan, eraser"),
-        ("R  O  D".into(), "Rounded box, ellipse, decision"),
-        ("A  L  P  T".into(), "Arrow, line, freehand, text"),
-        ("I, paste, or drop a file".into(), "Add an image"),
-        ("Q".into(), "Keep the tool after drawing"),
-        ("Double-click or Enter".into(), "Edit text"),
-        ("Click a side arrow".into(), "Clone the shape and connect it"),
-        ("Drag a side arrow".into(), "Pull out a connector"),
-        ("Drag a dot on a connector".into(), "Add a bend; double-click removes it"),
-        ("Scroll, Space+drag".into(), "Pan"),
-        (format!("Pinch or {cmd}scroll"), "Zoom"),
-        ("Shift while dragging".into(), "Keep proportions, lock the angle"),
-        ("Alt+drag".into(), "Drag out a copy"),
-        (format!("{cmd}drag"), "Ignore snapping and attaching"),
-        ("Drag a sidebar edge".into(), "Resize it; double-click hides it"),
+        (tr("V  H  E").into(), "Select, pan, eraser"),
+        (tr("R  O  D").into(), "Rounded box, ellipse, decision"),
+        (tr("A  L  P  T").into(), "Arrow, line, freehand, text"),
+        (tr("I, paste, or drop a file").into(), "Add an image"),
+        (tr("Q").into(), "Keep the tool after drawing"),
+        (tr("Double-click or Enter").into(), "Edit text"),
+        (tr("Tab").into(), "Add a connected shape and type"),
+        (tr("Shift+Tab").into(), "Add a shape next to this one"),
+        (trf("{}arrow keys", &[&cmd]), "Add a connected shape on that side"),
+        (tr("Click a side arrow").into(), "Clone the shape and connect it"),
+        (tr("Drag a side arrow").into(), "Pull out a connector"),
+        (tr("Drag a dot on a connector").into(), "Add a bend; double-click removes it"),
+        (tr("Scroll, Space+drag").into(), "Pan"),
+        (trf("Pinch or {}scroll", &[&cmd]), "Zoom"),
+        (tr("Shift while dragging").into(), "Keep proportions, lock the angle"),
+        (tr("Alt+drag").into(), "Drag out a copy"),
+        (trf("{}drag", &[&cmd]), "Ignore snapping and attaching"),
+        (tr("Drag a sidebar edge").into(), "Resize it; double-click hides it"),
     ];
     ui.set_width(460.0);
-    ui.label(RichText::new("Shortcuts").size(16.0).strong());
-    ui.label("The menus list the rest.");
+    ui.label(RichText::new(tr("Shortcuts")).size(16.0).strong());
+    ui.label(tr("The menus list the rest."));
     ui.add_space(6.0);
     Grid::new("keys").num_columns(2).spacing(vec2(24.0, 7.0)).show(ui, |ui| {
         for (keys, what) in rows {
             ui.label(RichText::new(keys).strong());
-            ui.label(what);
+            ui.label(tr(what));
             ui.end_row();
         }
     });
     ui.add_space(10.0);
-    ui.button("Close").clicked()
+    ui.button(tr("Close")).clicked()
 }

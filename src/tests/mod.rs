@@ -3,12 +3,16 @@ mod architecture;
 mod canvas;
 mod diagrams;
 mod files;
+mod find;
 mod geometry;
 mod import;
 mod interface;
+mod language;
 mod layout;
 mod present;
+mod routing;
 mod screenshots;
+mod tables;
 
 pub use crate::app::{App, Pending};
 pub use crate::domain::*;
@@ -80,7 +84,7 @@ pub fn tmp(name: &str) -> std::path::PathBuf {
 }
 
 pub fn bound(id: Id, side: Option<Side>, head: Head) -> End {
-    End { pos: Pos2::ZERO, bind: Some(Bind { id, side }), head }
+    End { pos: Pos2::ZERO, bind: Some(Bind::new(id, side)), head }
 }
 
 pub fn shots() -> std::path::PathBuf {
@@ -104,6 +108,7 @@ pub fn demo() -> Doc {
             text: text.into(),
             angle: 0.0,
             image: None,
+            step: None,
             kind,
         });
         n

@@ -3,6 +3,7 @@ use super::diagram::{Diagram, Link, Node};
 use super::names::label;
 use crate::domain::layout::Flow;
 use crate::domain::{Head, Rgb, Route, ShapeKind};
+use crate::lang::trf;
 
 /// Warna tiap cabang utama.
 pub const BRANCHES: [Rgb; 6] =
@@ -42,7 +43,7 @@ pub fn read(lines: &[(usize, String)]) -> Result<Diagram, String> {
             trail.pop();
         }
         if trail.is_empty() && !d.nodes.is_empty() {
-            return Err(format!("Line {n}: a mind map can only have one root. Indent this line."));
+            return Err(trf("Line {}: a mind map can only have one root. Indent this line.", &[n]));
         }
         let i = d.node(node(s));
         if let Some((_, parent)) = trail.last().copied() {

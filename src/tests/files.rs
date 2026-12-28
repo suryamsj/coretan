@@ -5,7 +5,7 @@ use super::*;
 fn rejects_foreign_and_newer_files() {
     assert!(Doc::from_json("{}").is_err());
     let newer = Doc { coretan: 99, ..Doc::default() };
-    assert!(Doc::from_json(&newer.to_json()).unwrap_err().contains("newer"));
+    assert!(Doc::from_json(&newer.to_json()).unwrap_err() == DocError::Newer(99));
 }
 
 #[test]

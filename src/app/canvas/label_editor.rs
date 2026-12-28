@@ -5,7 +5,7 @@ use crate::editor::Editor;
 use crate::render::text::{family, layout};
 use crate::render::themed;
 use crate::ui::widgets::name;
-use egui::{Align, FontId, Key, Pos2, Rect, Ui, pos2, vec2};
+use egui::{Align, FontId, Key, Modifiers, Pos2, Rect, Ui, pos2, vec2};
 
 pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
     let v = ed.view();
@@ -34,6 +34,15 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
         }
     };
     let r = v.rect(area);
+    // Tab: selesai mengetik, lanjut ke shape berikutnya.
+    let grows = e.shape().is_some() && !e.is_text() && !e.is_lifeline();
+    let tab = grows.then(|| {
+        ui.input_mut(|i| {
+            let sibling = i.consume_key(Modifiers::SHIFT, Key::Tab);
+            (sibling || i.consume_key(Modifiers::NONE, Key::Tab)).then_some(sibling)
+        })
+    });
+    let tab = tab.flatten();
     edit.rect = r;
     let id = egui::Id::unique("coretan-edit");
     let out = ui
@@ -46,6 +55,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
                     .frame(egui::Frame::NONE)
                     .margin(0)
                     .desired_rows(1)
+                    .lock_focus(true)
                     .desired_width(r.width())
                     .align(egui::Align2([halign, Align::Min]))
                     .font(FontId::new(e.style.font_size * v.zoom, family(e.style.font)))
@@ -63,10 +73,16 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
         st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
         egui::TextEdit::store_state(&ctx, id, st);
     }
-    let done = ui.input(|i| i.key_pressed(Key::Escape) || i.modifiers.command && i.key_pressed(Key::Enter));
+    let done = tab.is_some()
+        || ui.input(|i| i.key_pressed(Key::Escape) || i.modifiers.command && i.key_pressed(Key::Enter));
     ed.editing = Some(edit);
     if done {
         ed.finish_edit();
         ctx.memory_mut(|m| m.surrender_focus(id));
     }
+    match tab {
+        Some(true) => ed.add_sibling(),
+        Some(false) => ed.add_child(),
+        None => false,
+    };
 }

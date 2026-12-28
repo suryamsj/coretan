@@ -1,8 +1,9 @@
 //! Buka, simpan, export, dan jaga-jaga supaya kerjaan nggak hilang.
 use super::App;
 use super::canvas::Canvas;
-use crate::domain::{Doc, Element, Id, Page};
+use crate::domain::{Doc, DocError, Element, Id, Page};
 use crate::formats::{self, export, image_file};
+use crate::lang::{tr, trf};
 use crate::platform::recovery::Recovery;
 use crate::render::Scene;
 use egui::{Context, Pos2, Vec2, ViewportCommand};
@@ -29,6 +30,20 @@ pub struct Session {
     backed_up: Option<u64>,
     allow_close: bool,
     title: String,
+}
+
+fn explain(e: DocError) -> String {
+    match e {
+        DocError::Newer(version) => trf("This file was made by a newer Coretan (format {}).", &[&version]),
+        DocError::Invalid(why) => trf("Not a valid Coretan file: {}", &[&why]),
+    }
+}
+
+/// Dokumen kosong, dengan nama halaman dalam bahasa yang lagi dipakai.
+fn blank() -> Doc {
+    let mut doc = Doc::default();
+    doc.pages[0].name = trf("Page {}", &[&1]);
+    doc
 }
 
 /// Jeda minimal antar penulisan cadangan, dalam detik.
@@ -65,7 +80,15 @@ impl App {
         from_path
             .map(|s| s.to_string_lossy().into_owned())
             .or_else(|| self.session.suggested.clone())
-            .unwrap_or("Untitled".into())
+            .unwrap_or_else(|| tr("Untitled").into())
+    }
+
+    /// Nama halaman bawaan ikut diganti, asal belum ada yang dikerjakan.
+    pub fn rename_blank(&mut self) {
+        let untouched = self.editor.doc.pages.iter().all(|p| p.elements.is_empty() && p.has_default_name());
+        if untouched && self.session.path.is_none() && !self.editor.is_dirty() {
+            self.load(blank(), None, true);
+        }
     }
 
     // ---- buka ----
@@ -82,10 +105,10 @@ impl App {
         let read = std::fs::read_to_string(path).map_err(|e| e.to_string());
         let opened = read.and_then(|s| match formats::detect(&s) {
             Some(imported) => imported.map(|i| self.load_import(i, path)),
-            None => Doc::from_json(&s).map(|d| self.load(d, Some(path.to_owned()), true)),
+            None => Doc::from_json(&s).map_err(explain).map(|d| self.load(d, Some(path.to_owned()), true)),
         });
         if let Err(e) = opened {
-            self.notify(format!("Could not open {}: {e}", path.display()));
+            self.notify(trf("Could not open {}: {}", &[&path.display(), &e]));
         }
     }
 
@@ -96,15 +119,15 @@ impl App {
         self.session.suggested = Some(stem.trim_end_matches(".drawio").to_owned());
         let name = file_name(path);
         self.notify(match i.skipped {
-            0 => format!("Imported {name}"),
-            1 => format!("Imported {name}. 1 item could not be converted."),
-            n => format!("Imported {name}. {n} items could not be converted."),
+            0 => trf("Imported {}", &[&name]),
+            1 => trf("Imported {}. 1 item could not be converted.", &[&name]),
+            n => trf("Imported {}. {} items could not be converted.", &[&name, &n]),
         });
     }
 
     fn pick_document(&mut self) {
         let all: Vec<&str> = std::iter::once("coretan").chain(formats::IMPORTS.iter().copied()).collect();
-        if let Some(p) = rfd::FileDialog::new().add_filter("Diagrams", &all).pick_file() {
+        if let Some(p) = rfd::FileDialog::new().add_filter(tr("Diagrams"), &all).pick_file() {
             self.open_path(&p);
         }
     }
@@ -126,7 +149,7 @@ impl App {
                 self.session.allow_close = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-            Pending::New => self.load(Doc::default(), None, true),
+            Pending::New => self.load(blank(), None, true),
             Pending::Open(Some(p)) => self.open_path(&p),
             Pending::Open(None) => self.pick_document(),
         }
@@ -160,14 +183,14 @@ impl App {
             let at = at + Vec2::splat(24.0 * i as f32);
             let read = std::fs::read(p).map_err(|e| e.to_string());
             if let Err(e) = read.and_then(|b| self.add_image(&b, at)) {
-                self.notify(format!("Could not add {}: {e}", file_name(p)));
+                self.notify(trf("Could not add {}: {}", &[&file_name(p), &e]));
             }
         }
     }
 
     pub fn pick_images(&mut self) {
         self.editor.finish_edit();
-        let dialog = rfd::FileDialog::new().add_filter("Images", image_file::EXTENSIONS);
+        let dialog = rfd::FileDialog::new().add_filter(tr("Images"), image_file::EXTENSIONS);
         if let Some(p) = dialog.pick_files() {
             let at = self.editor.view().to_world(self.editor.viewport.center());
             self.add_image_files(&p, at);
@@ -194,11 +217,11 @@ impl App {
             Ok(()) => {
                 self.editor.mark_saved();
                 self.session.path = Some(path.to_owned());
-                self.notify("Saved");
+                self.notify(tr("Saved"));
                 true
             }
             Err(e) => {
-                self.notify(format!("Could not save: {e}"));
+                self.notify(trf("Could not save: {}", &[&e]));
                 false
             }
         }
@@ -215,7 +238,7 @@ impl App {
     }
 
     pub fn render_png(&self, only_selection: bool, background: bool) -> Result<Vec<u8>, String> {
-        let svg = self.render_svg(only_selection, background).ok_or("Nothing to export yet")?;
+        let svg = self.render_svg(only_selection, background).ok_or_else(|| tr("Nothing to export yet"))?;
         self.exporter.png(&svg, 2.0)
     }
 
@@ -228,7 +251,7 @@ impl App {
             self.render_png(only, background)
         } else {
             let svg = self.render_svg(only, background);
-            svg.map(String::into_bytes).ok_or("Nothing to export yet".into())
+            svg.map(String::into_bytes).ok_or_else(|| tr("Nothing to export yet").into())
         };
         self.save_export(kind, ext, data);
     }
@@ -243,8 +266,8 @@ impl App {
             .set_file_name(format!("{}.{ext}", self.doc_name()));
         let Some(p) = dialog.save_file() else { return };
         self.notify(match std::fs::write(&p, bytes) {
-            Ok(()) => format!("Exported {}", file_name(&p)),
-            Err(e) => format!("Could not export: {e}"),
+            Ok(()) => trf("Exported {}", &[&file_name(&p)]),
+            Err(e) => trf("Could not export: {}", &[&e]),
         });
     }
 
@@ -260,7 +283,7 @@ impl App {
         };
         let svgs: Vec<String> = doc.pages.iter().filter_map(page_svg).collect();
         if svgs.is_empty() {
-            Err("Nothing to export yet".into())
+            Err(tr("Nothing to export yet").into())
         } else {
             self.exporter.pdf(&self.doc_name(), &svgs)
         }
@@ -278,10 +301,28 @@ impl App {
         match png.and_then(|b| image_file::to_color_image(&b)) {
             Ok(img) => {
                 ctx.copy_image(img);
-                self.notify("Copied as an image");
+                self.notify(tr("Copied as an image"));
             }
-            Err(e) => self.notify(format!("Could not copy: {e}")),
+            Err(e) => self.notify(trf("Could not copy: {}", &[&e])),
         }
+    }
+
+    /// Salin pilihan (atau sehalaman) sebagai teks Mermaid. Pagarnya ikut, jadi di README
+    /// atau issue GitHub langsung tampil sebagai diagram.
+    pub fn copy_mermaid(&mut self, ctx: &Context) {
+        let ed = &self.editor;
+        let whole = ed.selection.is_empty();
+        let elems: Vec<Element> =
+            ed.elems().iter().filter(|e| whole || ed.selection.contains(&e.id)).cloned().collect();
+        let Some(w) = formats::mermaid::write(&elems) else {
+            return self.notify(tr("Add some shapes first"));
+        };
+        ctx.copy_text(format!("```mermaid\n{}```\n", w.text));
+        self.notify(match w.skipped {
+            0 => tr("Copied as Mermaid, ready for a README").into(),
+            1 => tr("Copied as Mermaid. 1 item has no Mermaid equivalent.").to_owned(),
+            n => trf("Copied as Mermaid. {} items have no Mermaid equivalent.", &[&n]),
+        });
     }
 
     // ---- cadangan dan penutupan ----
@@ -290,7 +331,7 @@ impl App {
         let saved = self.session.recovery.as_ref().and_then(Recovery::read);
         if let Some((path, doc)) = saved {
             self.load(doc, path, false);
-            self.notify("Restored unsaved work from last time");
+            self.notify(tr("Restored unsaved work from last time"));
         }
     }
 

@@ -1,6 +1,7 @@
 //! Baris bawah: halaman dan zoom.
 use crate::app::App;
 use crate::command::Command;
+use crate::lang::tr;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{menu_item, name};
 use egui::{Align, Button, Layout, RichText, TextEdit, Ui, vec2};
@@ -24,7 +25,7 @@ impl App {
             if let Some(i) = remove {
                 self.editor.remove_page(i);
             }
-            if ui.button("Add page").clicked() {
+            if ui.button(tr("Add page")).clicked() {
                 self.editor.add_page();
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.zoom_controls(ui, t));
@@ -36,7 +37,7 @@ impl App {
         let title = &pages[i].name;
         let r = ui
             .selectable_label(i == self.editor.page, title)
-            .on_hover_text("Double-click to rename, right-click for more");
+            .on_hover_text(tr("Double-click to rename, right-click for more"));
         if r.clicked() {
             *open = Some(i);
         }
@@ -71,19 +72,19 @@ impl App {
         let ctx = ui.ctx().clone();
         let percent = format!("{:.0}%", self.editor.view().zoom * 100.0);
         let buttons = [
-            (Button::new("Fit"), Command::FitPage),
+            (Button::new(tr("Fit")), Command::FitPage),
             (Button::new("+"), Command::ZoomIn),
             (Button::new(percent).min_size(vec2(52.0, 0.0)), Command::ZoomReset),
             (Button::new("−"), Command::ZoomOut),
         ];
         for (button, c) in buttons {
             let key = c.shortcut().map(|s| ctx.format_shortcut(&s)).unwrap_or_default();
-            if ui.add(button).on_hover_text(format!("{}  ({key})", c.label())).clicked() {
+            if ui.add(button).on_hover_text(format!("{}  ({key})", tr(c.label()))).clicked() {
                 self.run(&ctx, c);
             }
         }
         if self.editor.is_dirty() {
-            ui.label(RichText::new("Unsaved changes").size(12.0).color(t.muted));
+            ui.label(RichText::new(tr("Unsaved changes")).size(12.0).color(t.muted));
         }
     }
 }

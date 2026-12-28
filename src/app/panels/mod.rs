@@ -1,4 +1,5 @@
 //! Panel di sekeliling kanvas.
+mod columns;
 mod inspector;
 mod menu_bar;
 mod palette;

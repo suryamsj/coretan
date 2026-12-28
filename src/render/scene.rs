@@ -1,11 +1,11 @@
 //! Element jadi daftar primitif gambar. Dipakai bareng oleh kanvas dan export,
 //! jadi hasil export selalu sama persis dengan yang di layar.
 use super::rough::{Rng, hachure, stroke_path};
-use super::text::text_prims;
-use crate::domain::geometry::{self, Geo};
+use super::text::{layout, text_prims};
+use crate::domain::geometry::{self, Spot};
 use crate::domain::*;
-use egui::{Align2, Context, Pos2, Rect, Vec2, vec2};
-use std::collections::HashMap;
+use egui::{Align2, Context, Pos2, Rect, Vec2, pos2, vec2};
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -65,6 +65,7 @@ fn head(out: &mut Vec<Prim>, st: &Style, kind: Head, tip: Pos2, dir: Vec2) {
         Head::Triangle => poly(vec![tip, at(1.0, 0.42), at(1.0, -0.42)], ink),
         Head::Hollow => poly(vec![tip, at(1.25, 0.6), at(1.25, -0.6)], Paint::Paper),
         Head::Diamond => poly(vec![tip, at(0.75, 0.42), at(1.5, 0.0), at(0.75, -0.42)], ink),
+        Head::OpenDiamond => poly(vec![tip, at(0.75, 0.42), at(1.5, 0.0), at(0.75, -0.42)], Paint::Paper),
         Head::Dot => {
             let (c, r) = (at(0.35, 0.0), s * 0.35);
             poly((0..20).map(|i| c + Vec2::angled(i as f32 / 20.0 * TAU) * r).collect(), ink)
@@ -85,7 +86,7 @@ fn head(out: &mut Vec<Prim>, st: &Style, kind: Head, tip: Pos2, dir: Vec2) {
     }
 }
 
-type Target = Option<Geo>;
+type Target = Option<Spot>;
 
 pub struct Cached {
     pub elem: Element,
@@ -101,12 +102,7 @@ pub struct Cached {
     pub rot: (f32, Pos2),
 }
 
-/// Tinggi baris judul shape `Card`.
-pub fn title_height(st: &Style) -> f32 {
-    st.font_size * 1.35 + 10.0
-}
-
-fn build(ctx: &Context, e: &Element, sa: Target, sb: Target) -> Cached {
+fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> Cached {
     let st = &e.style;
     let mut rng = Rng(e.seed);
     let mut out = vec![];
@@ -141,13 +137,7 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target) -> Cached {
                         text_prims(ctx, &mut out, st, &e.text, *rect, Align2::LEFT_TOP, w)
                     }
                     ShapeKind::Card => {
-                        let (title, body) = e.text.split_once('\n').unwrap_or((&e.text, ""));
-                        let h = title_height(st);
-                        let mut head = *rect;
-                        head.max.y = head.min.y + h;
-                        text_prims(ctx, &mut out, st, title, head, Align2::CENTER_CENTER, f32::INFINITY);
-                        let body_area = Rect::from_min_max(rect.min + vec2(10.0, h + 6.0), rect.max);
-                        text_prims(ctx, &mut out, st, body, body_area, Align2::LEFT_TOP, body_area.width());
+                        table_prims(ctx, &mut out, &mut rng, e, *rect);
                         *rect
                     }
                     k if k.label_below() => {
@@ -168,7 +158,7 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target) -> Cached {
             stroke_path(&mut out, &mut rng, &clean, &Path { pts: smooth, closed: false, smooth: true });
         }
         Kind::Connector(c) => {
-            let (pts, smooth) = geometry::connector_path(c, sa, sb);
+            let (pts, smooth) = geometry::connector_path(c, sa, sb, walls);
             stroke_path(&mut out, &mut rng, st, &Path { pts: pts.clone(), closed: false, smooth });
             // Arah kepala panah diambil sedikit ke belakang supaya stabil di kurva.
             let dir = |tip: Pos2, back: Option<&Pos2>| {
@@ -181,9 +171,17 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target) -> Cached {
             bounds = Rect::from_points(&pts);
             if !e.text.is_empty() {
                 let mid = geometry::along(&pts, 0.5);
+                // Panah ke diri sendiri terlalu kecil untuk ditimpa tulisan, jadi ditaruh di sampingnya.
+                let row = |e: &End| e.bind.and_then(|b| Some((b.id, b.row?)));
+                let beside = row(&c.a).zip(row(&c.b)).is_some_and(|(a, b)| a.0 == b.0);
+                let (mid, align) = if beside {
+                    (mid + vec2(8.0, 0.0), Align2::LEFT_CENTER)
+                } else {
+                    (mid, Align2::CENTER_CENTER)
+                };
                 let area = Rect::from_center_size(mid, Vec2::ZERO);
                 let mut t = vec![];
-                label = text_prims(ctx, &mut t, st, &e.text, area, Align2::CENTER_CENTER, 220.0);
+                label = text_prims(ctx, &mut t, st, &e.text, area, align, 220.0);
                 let r = label.expand2(vec2(5.0, 1.0));
                 let quad = vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
                 out.push(Prim::fill(quad, Paint::Paper));
@@ -207,9 +205,140 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target) -> Cached {
     Cached { elem: e.clone(), sa, sb, path, prims: out, bounds, label, rot }
 }
 
+/// Judul di tengah, lalu tiap kolom: nama, tipe, dan tanda kunci di kanan.
+fn table_prims(ctx: &Context, out: &mut Vec<Prim>, rng: &mut Rng, e: &Element, r: Rect) {
+    let st = &e.style;
+    let title = e.text.split('\n').next().unwrap_or_default();
+    let head = Rect::from_min_max(r.min, pos2(r.max.x, r.min.y + title_height(st)));
+    let mut line = |text: &str, x: f32, area: Rect, align| {
+        let area = Rect::from_x_y_ranges(x..=area.max.x, area.y_range());
+        let text = elided(ctx, st, text, area.width() - 4.0);
+        text_prims(ctx, out, st, &text, area, align, f32::INFINITY)
+    };
+    line(title, r.min.x, head, Align2::CENTER_CENTER);
+    let columns: Vec<Option<Column>> = rows(&e.text).map(Column::parse).collect();
+    let names = columns.iter().flatten().filter(|c| !(c.kind.is_empty() && c.marks().is_empty()));
+    let kind_at = r.min.x + CELL + names.map(|c| text_width(ctx, st, &c.name)).fold(0.0, f32::max) + 16.0;
+    let mut dividers = vec![];
+    for (i, row) in rows(&e.text).enumerate() {
+        let Some(area) = e.row_rect(i).filter(|a| a.max.y <= r.max.y + 1.0) else { break };
+        let left = r.min.x + CELL;
+        if is_divider(row) {
+            let y = area.center().y;
+            dividers.push(Path::line(vec![pos2(r.min.x, y), pos2(r.max.x, y)]));
+            continue;
+        }
+        match &columns[i] {
+            Some(c) => {
+                line(&c.name, left, area, Align2::LEFT_CENTER);
+                let marks = r.max.x - CELL - text_width(ctx, st, c.marks());
+                let kind = Rect::from_min_max(area.min, pos2(marks, area.max.y));
+                if kind_at < marks {
+                    line(&c.kind, kind_at, kind, Align2::LEFT_CENTER);
+                }
+                line(c.marks(), marks, area.expand2(vec2(4.0, 0.0)), Align2::LEFT_CENTER);
+            }
+            None => {
+                line(row.trim(), left, area, Align2::LEFT_CENTER);
+            }
+        }
+    }
+    dividers.iter().for_each(|p| stroke_path(out, rng, st, p));
+}
+
+/// Jarak tulisan dari tepi tabel.
+const CELL: f32 = 10.0;
+
+/// Ukuran terkecil yang memuat semua baris tabel. Lebarnya dibatasi; sisanya dipotong dengan "…".
+pub fn table_size(ctx: &Context, e: &Element) -> Vec2 {
+    let st = &e.style;
+    let width = |s: &str| text_width(ctx, st, s);
+    let (mut name, mut kind, mut marks, mut plain) = (0f32, 0f32, 0f32, 0f32);
+    for row in rows(&e.text) {
+        match Column::parse(row) {
+            Some(c) if c.kind.is_empty() && c.marks().is_empty() => plain = plain.max(width(&c.name)),
+            Some(c) => {
+                name = name.max(width(&c.name));
+                kind = kind.max(width(&c.kind));
+                marks = marks.max(width(c.marks()));
+            }
+            None if is_divider(row) => {}
+            None => plain = plain.max(width(row.trim())),
+        }
+    }
+    let gaps = 16.0 * [kind, marks].iter().filter(|w| **w > 0.0).count() as f32;
+    let title = width(e.text.split('\n').next().unwrap_or_default());
+    let w = (name + kind + marks + gaps).max(plain).max(title) + CELL * 2.0 + 6.0;
+    let n = rows(&e.text).count() as f32;
+    let body = if n > 0.0 { n * row_height(st) + ROWS_PAD * 2.0 } else { 0.0 };
+    vec2(w.min(480.0), title_height(st) + body)
+}
+
+fn text_width(ctx: &Context, st: &Style, s: &str) -> f32 {
+    if s.is_empty() { 0.0 } else { layout(ctx, st, s, f32::INFINITY).size().x }
+}
+
+/// Potong supaya muat di `width`.
+fn elided<'a>(ctx: &Context, st: &Style, s: &'a str, width: f32) -> std::borrow::Cow<'a, str> {
+    if text_width(ctx, st, s) <= width {
+        return s.into();
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let cut = |n: usize| chars[..n].iter().collect::<String>() + "…";
+    let fits =
+        (0..chars.len()).collect::<Vec<_>>().partition_point(|n| text_width(ctx, st, &cut(*n)) <= width);
+    cut(fits.saturating_sub(1)).into()
+}
+
+/// Shape yang dihindari garis.
+#[derive(Clone, Copy, PartialEq)]
+struct Wall {
+    id: Id,
+    rect: Rect,
+}
+
+/// Semua shape kecuali teks dan kotak pengelompok, yang memang boleh dilewati.
+fn walls(elems: &[Element]) -> Vec<Wall> {
+    let shapes: Vec<Wall> = elems
+        .iter()
+        .filter(|e| !e.is_text() && !e.is_lifeline())
+        .filter_map(|e| Some(Wall { id: e.id, rect: e.geo()?.body() }))
+        .collect();
+    let bound: HashSet<Id> = elems
+        .iter()
+        .filter_map(Element::connector)
+        .flat_map(|c| [c.a.bind, c.b.bind])
+        .flatten()
+        .map(|b| b.id)
+        .collect();
+    let holds = |w: &Wall| {
+        let mut inner = shapes.iter().filter(|s| s.id != w.id && w.rect.contains_rect(s.rect)).peekable();
+        // Ikon hiasan di atas sebuah kotak nggak bikin kotak itu jadi pengelompok.
+        inner.peek().is_some() && (!bound.contains(&w.id) || inner.any(|s| bound.contains(&s.id)))
+    };
+    shapes.iter().filter(|w| !holds(w)).copied().collect()
+}
+
+/// Dinding untuk satu konektor: bukan shape ujungnya sendiri, bukan yang menumpuk dengannya.
+fn walls_for(all: &[Wall], c: &Connector, ends: [Target; 2]) -> Vec<Rect> {
+    let own = |w: &Wall| {
+        [(c.a, ends[0]), (c.b, ends[1])].iter().any(|(end, target)| match target {
+            Some(s) => {
+                let r = s.geo.body();
+                end.bind.is_some_and(|b| b.id == w.id)
+                    || w.rect.contains(r.center())
+                    || r.contains(w.rect.center())
+            }
+            None => w.rect.contains(end.pos),
+        })
+    };
+    all.iter().filter(|w| !own(w)).map(|w| w.rect).collect()
+}
+
 #[derive(Default)]
 pub struct Scene {
     map: HashMap<Id, Cached>,
+    walls: Vec<Wall>,
 }
 
 impl Scene {
@@ -217,16 +346,46 @@ impl Scene {
         self.map.get(&id)
     }
 
-    /// Bangun ulang hanya elemen yang berubah (atau yang shape tempelannya berubah).
+    /// Bangun ulang hanya elemen yang berubah, konektor yang shape tempelannya berubah,
+    /// dan konektor yang di dekatnya ada shape bergeser.
     pub fn update(&mut self, ctx: &Context, elems: &[Element]) {
-        let shapes: HashMap<Id, Geo> = elems.iter().filter_map(|e| Some((e.id, e.geo()?))).collect();
-        self.map.retain(|id, _| elems.iter().any(|e| e.id == *id));
+        let spots: HashMap<Id, &Element> =
+            elems.iter().filter(|e| e.geo().is_some()).map(|e| (e.id, e)).collect();
+        let ids: HashSet<Id> = elems.iter().map(|e| e.id).collect();
+        self.map.retain(|id, _| ids.contains(id));
+
+        let walls = walls(elems);
+        let moved: Vec<Rect> = if walls == self.walls {
+            vec![]
+        } else {
+            let old: HashMap<Id, Rect> = self.walls.iter().map(|w| (w.id, w.rect)).collect();
+            let new: HashMap<Id, Rect> = walls.iter().map(|w| (w.id, w.rect)).collect();
+            let gone = old.iter().filter(|(id, r)| new.get(id) != Some(r));
+            gone.chain(new.iter().filter(|(id, r)| old.get(id) != Some(r))).map(|(_, r)| *r).collect()
+        };
+        self.walls = walls;
+
         for e in elems {
-            let find = |end: &End| end.bind.and_then(|b| shapes.get(&b.id).copied());
+            let find = |end: &End| {
+                let b = end.bind?;
+                let shape = spots.get(&b.id)?;
+                Some(Spot { geo: shape.geo()?, row: b.row.and_then(|r| shape.row_middle(r)) })
+            };
             let (sa, sb) = e.connector().map_or((None, None), |c| (find(&c.a), find(&c.b)));
-            let fresh = self.map.get(&e.id).is_some_and(|c| c.sa == sa && c.sb == sb && c.elem == *e);
+            let fresh = self.map.get(&e.id).is_some_and(|c| {
+                let near = |r: &Rect| {
+                    let r = r.expand(30.0);
+                    c.path.windows(2).any(|w| r.intersects(Rect::from_two_pos(w[0], w[1])))
+                };
+                let disturbed = e.connector().is_some() && moved.iter().any(near);
+                c.sa == sa && c.sb == sb && !disturbed && c.elem == *e
+            });
             if !fresh {
-                self.map.insert(e.id, build(ctx, e, sa, sb));
+                let walls = match e.connector() {
+                    Some(c) if c.route != Route::Straight => walls_for(&self.walls, c, [sa, sb]),
+                    _ => vec![],
+                };
+                self.map.insert(e.id, build(ctx, e, sa, sb, &walls));
             }
         }
     }

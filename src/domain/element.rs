@@ -39,6 +39,18 @@ impl Side {
 pub struct Bind {
     pub id: Id,
     pub side: Option<Side>,
+    /// Menempel ke baris tabel atau titik waktu ini, bukan ke seluruh shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<usize>,
+}
+
+impl Bind {
+    pub fn new(id: Id, side: Option<Side>) -> Self {
+        Self { id, side, row: None }
+    }
+    pub fn row(self, row: Option<usize>) -> Self {
+        Self { row, ..self }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -93,6 +105,9 @@ pub struct Element {
     /// Kunci ke `Doc::images`, untuk `ShapeKind::Image`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Urutan muncul di presentasi bertahap, mulai dari 1. `None` = otomatis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<u32>,
     pub kind: Kind,
 }
 
@@ -191,7 +206,7 @@ pub fn remap(elems: &[Element], next_id: &mut Id) -> Vec<Element> {
             e.group = e.group.map(|g| map[&g]);
             if let Some(c) = e.connector_mut() {
                 for end in [&mut c.a, &mut c.b] {
-                    end.bind = end.bind.and_then(|b| Some(Bind { id: *map.get(&b.id)?, side: b.side }));
+                    end.bind = end.bind.and_then(|b| Some(Bind { id: *map.get(&b.id)?, ..b }));
                 }
             }
             e

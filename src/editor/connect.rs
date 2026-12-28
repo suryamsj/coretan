@@ -2,7 +2,7 @@
 use super::Editor;
 use crate::domain::geometry;
 use crate::domain::*;
-use egui::{Pos2, Rect, vec2};
+use egui::Pos2;
 
 pub const SIDES: [Side; 4] = [Side::Top, Side::Right, Side::Bottom, Side::Left];
 
@@ -22,10 +22,22 @@ impl Editor {
                     .min_by(|a, b| a.0.total_cmp(&b.0))
                     .map(|s| s.1);
                 let poly = g.outline();
-                (side.is_some()
+                let hit = side.is_some()
                     || geometry::inside(p, &poly)
-                    || geometry::dist_polyline(p, &poly, true) < 8.0 / z)
-                    .then_some((g.rect.area(), Bind { id: e.id, side }))
+                    || geometry::dist_polyline(p, &poly, true) < 8.0 / z;
+                // Di atas sebuah baris, barisnya yang ditempel, lewat sisi yang terdekat.
+                let local = g.local(p);
+                if let Some(row) = e.row_at(local).filter(|_| hit) {
+                    let across = (local.x - g.rect.min.x) / g.rect.width().max(1.0);
+                    let side = match across {
+                        _ if e.is_lifeline() => None,
+                        x if x < 0.25 => Some(Side::Left),
+                        x if x > 0.75 => Some(Side::Right),
+                        _ => None,
+                    };
+                    return Some((g.body().area(), Bind::new(e.id, side).row(Some(row))));
+                }
+                hit.then_some((g.body().area(), Bind::new(e.id, side)))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|x| x.1)
@@ -34,12 +46,33 @@ impl Editor {
     pub fn set_end(&mut self, id: Id, first: bool, p: Pos2, free: bool) {
         let Some(c) = self.get(id).and_then(|e| e.connector()) else { return };
         let other = if first { c.b } else { c.a };
-        let bind = if free { None } else { self.bind_at(p, other.bind.map(|b| b.id)) };
+        let mut bind = if free { None } else { self.bind_at(p, other.bind.map(|b| b.id)) };
+        // Pesan ke diri sendiri: kedua ujungnya di lifeline yang sama.
+        if let (None, Some(o)) = (bind, other.bind.filter(|_| !free))
+            && self.get(o.id).is_some_and(Element::is_lifeline)
+        {
+            bind = self.bind_at(p, None).filter(|b| b.id == o.id && b.row != o.row);
+        }
+        bind = bind.map(|b| self.level(b, other.bind));
         let pos = if bind.is_some() { p } else { self.snapped(p) };
         if let Some(c) = self.get_mut(id).and_then(|e| e.connector_mut()) {
             let end = if first { &mut c.a } else { &mut c.b };
             (end.pos, end.bind) = (pos, bind);
         }
+    }
+
+    /// Pesan antar lifeline dibikin rata kalau tingginya sudah hampir sama.
+    fn level(&self, b: Bind, other: Option<Bind>) -> Bind {
+        let y = |b: Bind| Some((self.get(b.id)?.geo()?, self.get(b.id)?.row_middle(b.row?)?));
+        let both = other.filter(|o| {
+            o.id != b.id && [o.id, b.id].iter().all(|i| self.get(*i).is_some_and(Element::is_lifeline))
+        });
+        let Some(((g, mine), (_, theirs))) = y(b).zip(both.and_then(y)) else { return b };
+        if (mine - theirs).abs() > TICK * 1.5 {
+            return b;
+        }
+        let at = Pos2::new(g.rect.center().x, theirs);
+        b.row(self.get(b.id).and_then(|e| e.row_at(at)).or(b.row))
     }
 
     /// Pegangan konektor terpilih: (index via, posisi, sudah ada?).
@@ -63,33 +96,5 @@ impl Editor {
             from = to;
         }
         out
-    }
-
-    /// Klik titik cepat: gandakan shape ke arah itu dan langsung sambungkan.
-    pub fn quick_clone(&mut self, from: Id, side: Side) {
-        let Some(src) = self.get(from).cloned() else { return };
-        let Some(g) = src.geo() else { return };
-        let (shape, r) = (g.kind, g.rect);
-        let gap = 80.0;
-        let base = r.translate(g.turn(side.dir() * (r.size() + vec2(gap, gap))));
-        let across = g.turn(side.dir().rot90() * (r.size() + vec2(30.0, 30.0)));
-        let busy = |c: Rect| {
-            let c = geometry::Geo { rect: c, ..g }.aabb();
-            self.elems().iter().filter_map(Element::geo).any(|s| s.aabb().intersects(c))
-        };
-        let rect = [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0]
-            .into_iter()
-            .map(|k| base.translate(across * k))
-            .find(|c| !busy(*c))
-            .unwrap_or(base);
-        let id = self.add_shape(shape, rect);
-        let new = self.get_mut(id).unwrap();
-        (new.style, new.angle, new.image) = (src.style.clone(), src.angle, src.image.clone());
-        let end = |id, side, head| End { pos: Pos2::ZERO, bind: Some(Bind { id, side: Some(side) }), head };
-        let con = self.add_connector(end(from, side, self.heads.0), end(id, side.opposite(), self.heads.1));
-        let st = &mut self.get_mut(con).unwrap().style;
-        (st.stroke, st.width, st.sketch) = (src.style.stroke, src.style.width, src.style.sketch);
-        st.font = src.style.font;
-        self.selection = vec![id];
     }
 }

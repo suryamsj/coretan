@@ -3,7 +3,7 @@ use super::html::strip_html;
 use super::values::{boundary_side, data_url, finite, fix_self_loop, hex, percent, seed};
 use super::{Imported, image_file};
 use crate::domain::*;
-use crate::render::scene::title_height;
+use crate::lang::{tr, trf};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 use resvg::usvg::roxmltree::{Document, Node, ParsingOptions};
@@ -38,7 +38,7 @@ impl Cell<'_> {
 
 fn xml(s: &str) -> Result<Document<'_>, String> {
     let opt = ParsingOptions { allow_dtd: true, ..Default::default() };
-    Document::parse_with_options(s, opt).map_err(|e| format!("Not a readable draw.io file: {e}"))
+    Document::parse_with_options(s, opt).map_err(|e| trf("Not a readable draw.io file: {}", &[&e]))
 }
 
 pub fn read(s: &str) -> Result<Imported, String> {
@@ -46,14 +46,14 @@ pub fn read(s: &str) -> Result<Imported, String> {
     let root = doc.root_element();
     // SVG hasil export draw.io menyimpan diagram aslinya di atribut `content`.
     if root.has_tag_name("svg") || root.tag_name().name() == "svg" {
-        let inner = root.attribute("content").ok_or("This SVG has no draw.io diagram inside")?;
+        let inner = root.attribute("content").ok_or_else(|| tr("This SVG has no draw.io diagram inside"))?;
         let inner = if inner.trim_start().starts_with('<') {
             inner.to_owned()
         } else {
             String::from_utf8_lossy(&percent(inner)).into_owned()
         };
         if xml(&inner)?.root_element().tag_name().name() == "svg" {
-            return Err("This SVG has no draw.io diagram inside".into());
+            return Err(tr("This SVG has no draw.io diagram inside").into());
         }
         return read(&inner);
     }
@@ -63,7 +63,7 @@ pub fn read(s: &str) -> Result<Imported, String> {
         page(root, "Page 1", &mut out, &mut next);
     }
     for (i, d) in root.children().filter(|n| n.has_tag_name("diagram")).enumerate() {
-        let name = d.attribute("name").map_or_else(|| format!("Page {}", i + 1), str::to_owned);
+        let name = d.attribute("name").map_or_else(|| trf("Page {}", &[&(i + 1)]), str::to_owned);
         if let Some(m) = d.children().find(|n| n.has_tag_name("mxGraphModel")) {
             page(m, &name, &mut out, &mut next);
         } else if let Some(t) = d.text().map(str::trim).filter(|t| !t.is_empty()) {
@@ -73,18 +73,18 @@ pub fn read(s: &str) -> Result<Imported, String> {
             out.doc.pages.push(Page { name, elements: vec![] });
         }
     }
-    if out.doc.pages.is_empty() { Err("No draw.io diagram in this file".into()) } else { Ok(out) }
+    if out.doc.pages.is_empty() { Err(tr("No draw.io diagram in this file").into()) } else { Ok(out) }
 }
 
 /// Halaman terkompresi: base64 -> deflate mentah -> percent-encoding.
 fn inflate(t: &str) -> Result<String, String> {
-    let bad = |_| "The compressed page in this draw.io file is damaged".to_string();
+    let bad = |_| tr("The compressed page in this draw.io file is damaged").to_string();
     let raw = B64.decode(t.split_whitespace().collect::<String>()).map_err(|_| bad(()))?;
     const LIMIT: u64 = 200 << 20;
     let mut buf = vec![];
     flate2::read::DeflateDecoder::new(&raw[..]).take(LIMIT).read_to_end(&mut buf).map_err(|_| bad(()))?;
     if buf.len() as u64 == LIMIT {
-        return Err("This draw.io file is too large".into());
+        return Err(tr("This draw.io file is too large").into());
     }
     Ok(String::from_utf8_lossy(&percent(&String::from_utf8_lossy(&buf))).into_owned())
 }
@@ -218,6 +218,8 @@ fn arrow_head(c: &Cell, k: &str, fill: &str, default: &str) -> Head {
 struct Ctx<'c, 'a> {
     cells: &'c [Cell<'a>],
     ids: HashMap<&'a str, Id>,
+    /// Sel yang jadi baris tabel.
+    rows: HashMap<&'a str, usize>,
     out: Vec<Element>,
     images: images::Images,
     skipped: usize,
@@ -255,7 +257,7 @@ fn page(model: Node, name: &str, out: &mut Imported, next: &mut Id) {
         ids.insert(c.id, *next);
     }
     let images = std::mem::take(&mut out.doc.images);
-    let mut cx = Ctx { cells: &cells, ids, out: vec![], images, skipped: 0 };
+    let mut cx = Ctx { cells: &cells, ids, rows: HashMap::new(), out: vec![], images, skipped: 0 };
     for i in tops {
         cx.walk(i, Vec2::ZERO, None, next, 0);
     }
@@ -364,7 +366,17 @@ impl<'a> Ctx<'_, 'a> {
     }
 
     fn element(&self, id: Id, style: Style, group: Option<Id>, kind: Kind) -> Element {
-        Element { id, seed: seed(id), group, style, text: String::new(), angle: 0.0, image: None, kind }
+        Element {
+            id,
+            seed: seed(id),
+            group,
+            style,
+            text: String::new(),
+            angle: 0.0,
+            image: None,
+            step: None,
+            kind,
+        }
     }
 
     /// Return true kalau anak-anaknya sudah ikut ditangani.
@@ -379,15 +391,17 @@ impl<'a> Ctx<'_, 'a> {
         if is_table && c.kids.iter().all(|k| self.cells[*k].is("vertex")) && !c.kids.is_empty() {
             let mut lines = vec![c.label.replace('\n', " ")];
             for &k in &c.kids {
-                lines.push(self.row_text(k, 0));
-                self.alias(k, id, 0);
+                let text = self.row_text(k, 0);
+                self.alias(k, id, 0, (!text.trim().is_empty()).then_some(lines.len() - 1));
+                // Garis pemisah UML cuma sel kosong; nggak perlu jadi baris.
+                if !text.trim().is_empty() {
+                    lines.push(text);
+                }
             }
-            // Garis pemisah UML cuma sel kosong; nggak perlu jadi baris.
-            let mut first = true;
-            lines.retain(|l| std::mem::take(&mut first) || !l.trim().is_empty());
             let mut e = self.element(id, style, group, make(ShapeKind::Card));
             e.text = lines.join("\n");
-            let need = title_height(&e.style) + 12.0 + (lines.len() as f32 - 1.0) * e.style.font_size * 1.3;
+            let need =
+                title_height(&e.style) + ROWS_PAD * 2.0 + (lines.len() as f32 - 1.0) * row_height(&e.style);
             if let Kind::Shape { rect, .. } = &mut e.kind {
                 rect.max.y = rect.max.y.max(rect.min.y + need);
             }
@@ -532,11 +546,12 @@ impl<'a> Ctx<'_, 'a> {
     }
 
     /// Konektor ke baris tabel dialihkan ke tabelnya.
-    fn alias(&mut self, i: usize, to: Id, depth: usize) {
+    fn alias(&mut self, i: usize, to: Id, depth: usize, row: Option<usize>) {
         self.ids.insert(self.cells[i].id, to);
+        self.rows.extend(row.map(|r| (self.cells[i].id, r)));
         if depth < 20 {
             for k in self.cells[i].kids.clone() {
-                self.alias(k, to, depth + 1);
+                self.alias(k, to, depth + 1, row);
             }
         }
     }
@@ -548,9 +563,9 @@ impl<'a> Ctx<'_, 'a> {
             g.and_then(|g| g.children().find(|n| n.attribute("as") == Some(name))).map(|n| point(n) + origin)
         };
         let end = |attr: &str, pos: &str, x: &str, y: &str, head| {
-            let bind = c.node.attribute(attr).and_then(|t| self.ids.get(t)).map(|id| Bind {
-                id: *id,
-                side: c.num(x).zip(c.num(y)).and_then(|(x, y)| boundary_side(x, y)),
+            let bind = c.node.attribute(attr).and_then(|t| self.ids.get(t)).map(|id| {
+                let side = c.num(x).zip(c.num(y)).and_then(|(x, y)| boundary_side(x, y));
+                Bind::new(*id, side).row(c.node.attribute(attr).and_then(|t| self.rows.get(t)).copied())
             });
             (bind.is_some() || find(pos).is_some()).then(|| End {
                 pos: find(pos).unwrap_or_default(),

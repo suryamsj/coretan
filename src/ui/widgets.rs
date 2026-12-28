@@ -1,18 +1,19 @@
 //! Tombol dan isian yang dipakai berulang di panel.
 use super::icons::{self, Icon};
 use super::theme::Theme;
+use crate::lang::tr;
 use egui::{
     Button, Color32, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
 };
 
 /// Nama untuk screen reader.
 pub fn name(ui: &Ui, id: egui::Id, label: &str) {
-    ui.ctx().accesskit_node_builder(id, |n| n.set_label(label));
+    ui.ctx().accesskit_node_builder(id, |n| n.set_label(tr(label)));
 }
 
 pub fn heading(ui: &mut Ui, s: &str, t: &Theme) {
     ui.add_space(8.0);
-    ui.label(RichText::new(s).size(12.0).color(t.muted));
+    ui.label(RichText::new(tr(s)).size(12.0).color(t.muted));
 }
 
 /// Tombol berisi ikon. `name` dibaca screen reader dan muncul sebagai tooltip bareng `key`.
@@ -48,6 +49,7 @@ impl<'a> IconButton<'a> {
     }
 
     pub fn show(self, ui: &mut Ui, t: &Theme) -> Response {
+        let label = tr(self.name);
         let (r, resp) = ui.allocate_exact_size(self.size, Sense::click_and_drag());
         let bg = match (self.on, resp.hovered(), self.filled) {
             (true, ..) => t.accent,
@@ -62,9 +64,8 @@ impl<'a> IconButton<'a> {
         let side = (self.size.min_elem() * 0.5).max(15.0);
         let area = Rect::from_center_size(r.center(), Vec2::splat(side));
         icons::paint(ui.painter(), self.icon, area, if self.on { t.paper } else { t.text });
-        resp.widget_info(|| WidgetInfo::selected(Role::Button, true, self.on, self.name));
-        let tip =
-            if self.key.is_empty() { self.name.to_owned() } else { format!("{}  ({})", self.name, self.key) };
+        resp.widget_info(|| WidgetInfo::selected(Role::Button, true, self.on, label));
+        let tip = if self.key.is_empty() { label.to_owned() } else { format!("{label}  ({})", self.key) };
         resp.on_hover_text(tip)
     }
 }
@@ -133,6 +134,7 @@ pub fn swatch(ui: &mut Ui, color: Option<Color32>, on: bool, name: &str, t: &The
 }
 
 pub fn menu_item(ui: &mut Ui, enabled: bool, name: &str, key: &str) -> bool {
+    let name = tr(name);
     let b = if key.is_empty() { Button::new(name) } else { Button::new(name).shortcut_text(key) };
     let hit = ui.add_enabled(enabled, b).clicked();
     if hit {

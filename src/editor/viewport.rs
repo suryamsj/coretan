@@ -2,7 +2,7 @@
 use super::Editor;
 use crate::domain::*;
 use crate::render::View;
-use egui::{Context, Pos2, pos2};
+use egui::{Context, Pos2, Rect, pos2, vec2};
 
 use crate::domain::geometry;
 
@@ -31,6 +31,49 @@ impl Editor {
         let zoom =
             (self.viewport.width() / b.width()).min(self.viewport.height() / b.height()).clamp(0.05, 1.5);
         *self.view_mut() = View { pan: self.viewport.center() - b.center() * zoom, zoom };
+    }
+
+    /// Geser secukupnya supaya `r` kelihatan.
+    pub fn reveal(&mut self, r: Rect) {
+        let area = self.viewport.shrink(40.0);
+        let v = self.view().rect(r);
+        let by = |lo: f32, hi: f32, min: f32, max: f32| {
+            if lo < min || hi - lo > max - min { min - lo } else { (max - hi).min(0.0) }
+        };
+        let pan =
+            vec2(by(v.min.x, v.max.x, area.min.x, area.max.x), by(v.min.y, v.max.y, area.min.y, area.max.y));
+        self.view_mut().pan += pan;
+    }
+
+    /// Taruh `id` di tengah layar, dengan zoom yang tulisannya masih kebaca.
+    pub fn look_at(&mut self, id: Id) {
+        let Some(b) = self.scene.bounds(&[id]) else { return };
+        let middle = self.viewport.center();
+        let v = self.view_mut();
+        v.zoom = v.zoom.clamp(0.7, 2.0);
+        v.pan = middle - b.center() * v.zoom;
+    }
+
+    /// Elemen yang tulisannya memuat `text`, dari halaman pertama, urut dari atas.
+    /// Huruf besar dan kecil dianggap sama.
+    pub fn find_text(&self, text: &str) -> Vec<(usize, Id)> {
+        let text = text.trim().to_lowercase();
+        if text.is_empty() {
+            return vec![];
+        }
+        let mut hits = vec![];
+        for (page, p) in self.doc.pages.iter().enumerate() {
+            // Konektor nggak punya posisi sendiri; yang dipakai posisi asalnya.
+            let top = |e: &Element| {
+                let from = e.connector().and_then(|c| p.get(c.a.bind?.id));
+                from.unwrap_or(e).geo().map_or((0, 0), |g| (g.rect.min.y as i32, g.rect.min.x as i32))
+            };
+            let mut found: Vec<&Element> =
+                p.elements.iter().filter(|e| e.text.to_lowercase().contains(&text)).collect();
+            found.sort_by_key(|e| top(e));
+            hits.extend(found.iter().map(|e| (page, e.id)));
+        }
+        hits
     }
 
     pub fn zoom_by(&mut self, k: f32, at: Pos2) {

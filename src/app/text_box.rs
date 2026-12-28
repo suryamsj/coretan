@@ -4,26 +4,42 @@ use super::dialogs::{Dialog, modal};
 use super::preview::Preview;
 use crate::domain::Style;
 use crate::formats::text::{self, Parsed};
+use crate::lang::{pick, tr, trf};
 use crate::ui::theme::Theme;
 use crate::ui::widgets::name;
 use egui::{Button, Context, FontId, Rect, RichText, ScrollArea, Sense, StrokeKind, TextEdit, Ui, vec2};
 
-const EXAMPLES: &[(&str, &str)] = &[
+/// Nama, isi, dan isi versi Indonesianya.
+const EXAMPLES: &[(&str, &str, &str)] = &[
     (
         "Flowchart",
         "flowchart TD\n    A([Start]) --> B{Logged in?}\n    B -->|Yes| C[Dashboard]\n    B -->|No| D[Login page]\n    D --> B\n",
+        "flowchart TD\n    A([Mulai]) --> B{Sudah masuk?}\n    B -->|Ya| C[Dasbor]\n    B -->|Belum| D[Halaman masuk]\n    D --> B\n",
+    ),
+    (
+        "Sequence",
+        "sequenceDiagram\n    actor U as Customer\n    participant A as App\n    participant S as Server\n    U->>A: Tap pay\n    A->>S: Create payment\n    alt paid\n        S-->>A: Receipt\n    else declined\n        S-->>A: Reason\n    end\n    A-->>U: Show the result\n",
+        "sequenceDiagram\n    actor U as Pelanggan\n    participant A as Aplikasi\n    participant S as Server\n    U->>A: Tekan bayar\n    A->>S: Buat pembayaran\n    alt lunas\n        S-->>A: Struk\n    else ditolak\n        S-->>A: Alasan\n    end\n    A-->>U: Tampilkan hasil\n",
+    ),
+    (
+        "Classes",
+        "classDiagram\n    class Account {\n        +owner: String\n        -balance: int\n        +deposit(amount)\n    }\n    Account <|-- Savings\n    Bank \"1\" o-- \"*\" Account : holds\n",
+        "classDiagram\n    class Akun {\n        +pemilik: String\n        -saldo: int\n        +setor(jumlah)\n    }\n    Akun <|-- Tabungan\n    Bank \"1\" o-- \"*\" Akun : punya\n",
     ),
     (
         "Tables",
         "CREATE TABLE customers (\n  id INT PRIMARY KEY,\n  name VARCHAR(100)\n);\n\nCREATE TABLE orders (\n  id INT PRIMARY KEY,\n  customer_id INT REFERENCES customers(id),\n  total DECIMAL(10,2)\n);\n",
+        "CREATE TABLE pelanggan (\n  id INT PRIMARY KEY,\n  nama VARCHAR(100)\n);\n\nCREATE TABLE pesanan (\n  id INT PRIMARY KEY,\n  pelanggan_id INT REFERENCES pelanggan(id),\n  total DECIMAL(10,2)\n);\n",
     ),
     (
         "Mind map",
         "mindmap\n  root((Launch))\n    Product\n      Pricing\n      Demo\n    Marketing\n      Website\n      Events\n",
+        "mindmap\n  root((Peluncuran))\n    Produk\n      Harga\n      Demo\n    Pemasaran\n      Website\n      Acara\n",
     ),
     (
         "States",
         "stateDiagram-v2\n    [*] --> Draft\n    Draft --> Review : submit\n    Review --> Draft : reject\n    Review --> Published : approve\n    Published --> [*]\n",
+        "stateDiagram-v2\n    [*] --> Konsep\n    Konsep --> Tinjau : kirim\n    Tinjau --> Konsep : tolak\n    Tinjau --> Terbit : setuju\n    Terbit --> [*]\n",
     ),
 ];
 
@@ -38,13 +54,11 @@ pub struct TextBox {
     outcome: Outcome,
 }
 
-fn count(n: usize, one: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
-}
-
 pub fn summary(p: &Parsed) -> String {
-    let d = &p.diagram;
-    format!("{}, {}, {}", p.kind, count(d.nodes.len(), "shape"), count(d.links.len(), "connector"))
+    let (shapes, links) = p.counts();
+    let count = |n: usize, one, many| if n == 1 { tr(one).to_owned() } else { trf(many, &[&n]) };
+    let shapes = count(shapes, "1 shape", "{} shapes");
+    format!("{}, {shapes}, {}", tr(p.kind), count(links, "1 connector", "{} connectors"))
 }
 
 fn read(ctx: &Context, s: &str, look: &Style) -> Outcome {
@@ -53,12 +67,12 @@ fn read(ctx: &Context, s: &str, look: &Style) -> Outcome {
     }
     match text::read(s) {
         Some(Ok(p)) => {
-            let summary = format!("Found a {}.", summary(&p)).replace("a ER", "an ER");
-            Outcome::Good { summary, preview: Preview::new(ctx, p.diagram.elements(look)) }
+            let summary = trf("Found a {}.", &[&summary(&p)]).replace("a ER", "an ER");
+            Outcome::Good { summary, preview: Preview::new(ctx, p.elements(look)) }
         }
         Some(Err(e)) => Outcome::Bad(e),
         None => {
-            Outcome::Bad("Start with flowchart, stateDiagram, erDiagram, mindmap, or CREATE TABLE.".into())
+            Outcome::Bad(tr("Start with flowchart, sequenceDiagram, classDiagram, stateDiagram, erDiagram, mindmap, or CREATE TABLE.").into())
         }
     }
 }
@@ -75,15 +89,15 @@ impl App {
             let screen = ctx.content_rect().size();
             let size = vec2((screen.x - 120.0).min(900.0), (screen.y - 260.0).clamp(180.0, 420.0));
             ui.set_width(size.x);
-            ui.label(RichText::new("Diagram from text").size(16.0).strong());
-            ui.label("Paste Mermaid or SQL. Everything stays editable after you insert it.");
+            ui.label(RichText::new(tr("Diagram from text")).size(16.0).strong());
+            ui.label(tr("Paste Mermaid or SQL. Everything stays editable after you insert it."));
             ui.add_space(4.0);
             let mut changed = false;
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Examples").color(t.muted));
-                for (label, example) in EXAMPLES {
-                    if ui.button(*label).clicked() {
-                        b.text = (*example).to_owned();
+                ui.label(RichText::new(tr("Examples")).color(t.muted));
+                for (label, english, indonesian) in EXAMPLES {
+                    if ui.button(tr(label)).clicked() {
+                        b.text = pick(*english, *indonesian).to_owned();
                         changed = true;
                     }
                 }
@@ -103,7 +117,7 @@ impl App {
             ui.add_space(4.0);
             match &b.outcome {
                 Outcome::Empty => {
-                    ui.label(RichText::new("The preview shows up here as you type.").color(t.muted))
+                    ui.label(RichText::new(tr("The preview shows up here as you type.")).color(t.muted))
                 }
                 Outcome::Bad(e) => ui.label(RichText::new(e).color(t.guide)),
                 Outcome::Good { summary, .. } => ui.label(summary),
@@ -111,9 +125,9 @@ impl App {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let ready = matches!(b.outcome, Outcome::Good { .. });
-                let button = Button::new(RichText::new("Insert").color(t.paper)).fill(t.accent);
+                let button = Button::new(RichText::new(tr("Insert")).color(t.paper)).fill(t.accent);
                 insert = ui.add_enabled(ready, button).clicked();
-                ui.button("Cancel").clicked()
+                ui.button(tr("Cancel")).clicked()
             })
             .inner
         });

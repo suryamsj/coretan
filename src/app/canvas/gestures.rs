@@ -59,6 +59,8 @@ pub struct Move {
     start: Pos2,
     orig: Vec<Element>,
     bounds: Rect,
+    /// Pesan sequence diagram; digeser naik turun di sepanjang lifeline-nya.
+    slides: Vec<Id>,
     pub moved: bool,
     clicked: Id,
 }
@@ -70,9 +72,16 @@ impl Move {
         let follows =
             |c: &Connector| [c.a, c.b].iter().all(|end| end.bind.is_some_and(|b| sel.contains(&b.id)));
         let moving = |e: &&Element| sel.contains(&e.id) || e.connector().is_some_and(follows);
+        let slides = |c: &Connector| {
+            [c.a, c.b].iter().all(|end| {
+                let line = end.bind.filter(|b| b.row.is_some() && !sel.contains(&b.id));
+                line.and_then(|b| ed.get(b.id)).is_some_and(Element::is_lifeline)
+            })
+        };
         Self {
             start,
             orig: ed.elems().iter().filter(moving).cloned().collect(),
+            slides: ed.selected().filter(|e| e.connector().is_some_and(slides)).map(|e| e.id).collect(),
             bounds: ed.selection_box().unwrap_or(Rect::NOTHING),
             moved: false,
             clicked,
@@ -222,7 +231,7 @@ impl Canvas {
             }
             Drag::Quick { from, side, start } => {
                 if start.distance(screen) > 5.0 {
-                    let bind = Some(Bind { id: *from, side: Some(*side) });
+                    let bind = Some(Bind::new(*from, Some(*side)));
                     let id = ed.add_connector(
                         End { pos: p, bind, head: ed.heads.0 },
                         End { pos: p, bind: None, head: ed.heads.1 },
@@ -254,7 +263,17 @@ impl Canvas {
             d.x += guide.0.unwrap_or(grid.x);
             d.y += guide.1.unwrap_or(grid.y);
         }
-        apply(ed, &g.orig, |e| e.map_points(|q| q + d));
+        let ticks = (d.y / TICK).round() as isize;
+        apply(ed, &g.orig, |e| {
+            e.map_points(|q| q + d);
+            if g.slides.contains(&e.id)
+                && let Some(c) = e.connector_mut()
+            {
+                for b in [&mut c.a, &mut c.b].into_iter().filter_map(|end| end.bind.as_mut()) {
+                    b.row = b.row.map(|r| r.saturating_add_signed(ticks));
+                }
+            }
+        });
     }
 
     pub fn release(&mut self, ed: &mut Editor, screen: Pos2, m: Modifiers) {

@@ -6,6 +6,7 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 pub enum Command {
     New,
     Templates,
+    SaveTemplate,
     Open,
     Save,
     SaveAs,
@@ -22,9 +23,11 @@ pub enum Command {
     Copy,
     Paste,
     CopyImage,
+    CopyMermaid,
     Duplicate,
     Delete,
     SelectAll,
+    Find,
     Group,
     Ungroup,
     ToFront,
@@ -42,7 +45,10 @@ pub enum Command {
     LeftSidebar,
     RightSidebar,
     DarkMode,
+    English,
+    Indonesian,
     Present,
+    PresentSteps,
     Shortcuts,
 }
 
@@ -75,6 +81,7 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Line,
             Do(Save),
             Do(SaveAs),
+            Do(SaveTemplate),
             Line,
             Do(InsertImage),
             Do(FromText),
@@ -94,11 +101,14 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Do(Cut),
             Do(Copy),
             Do(CopyImage),
+            Do(CopyMermaid),
             Do(Paste),
             Do(Duplicate),
             Do(Delete),
             Line,
             Do(SelectAll),
+            Line,
+            Do(Find),
         ],
     ),
     (
@@ -131,7 +141,11 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Line,
             Toggle(Snap),
             Line,
+            Toggle(English),
+            Toggle(Indonesian),
+            Line,
             Do(Present),
+            Do(PresentSteps),
         ],
     ),
     ("Help", &[Do(Shortcuts)]),
@@ -150,6 +164,7 @@ impl Command {
         match self {
             New => "New",
             Templates => "Templates...",
+            SaveTemplate => "Save page as a template...",
             Open => "Open...",
             Save => "Save",
             SaveAs => "Save as...",
@@ -166,10 +181,12 @@ impl Command {
             Cut => "Cut",
             Copy => "Copy",
             CopyImage => "Copy as image",
+            CopyMermaid => "Copy as Mermaid",
             Paste => "Paste",
             Duplicate => "Duplicate",
             Delete => "Delete",
             SelectAll => "Select all",
+            Find => "Find text...",
             Group => "Group",
             Ungroup => "Ungroup",
             ToFront => "Bring to front",
@@ -187,7 +204,11 @@ impl Command {
             LeftSidebar => "Shapes sidebar",
             RightSidebar => "Style sidebar",
             DarkMode => "Dark mode",
+            // Nama bahasa selalu ditulis dalam bahasanya sendiri.
+            English => "English",
+            Indonesian => "Bahasa Indonesia",
             Present => "Present",
+            PresentSteps => "Present step by step",
             Shortcuts => "Keyboard shortcuts",
         }
     }
@@ -206,9 +227,11 @@ impl Command {
             Cut => (false, Key::X),
             Copy => (false, Key::C),
             CopyImage => (true, Key::C),
+            CopyMermaid => (true, Key::M),
             Paste => (false, Key::V),
             Duplicate => (false, Key::D),
             SelectAll => (false, Key::A),
+            Find => (false, Key::F),
             Group => (false, Key::G),
             Ungroup => (true, Key::G),
             ToFront => (true, Key::CloseBracket),
@@ -227,8 +250,8 @@ impl Command {
             FitSelection => (false, Key::Num2),
             LeftSidebar => (false, Key::B),
             RightSidebar => (true, Key::B),
-            InsertImage | ExportPng | ExportPngTransparent | ExportSvg | Delete | Snap | DarkMode
-            | Shortcuts => return None,
+            InsertImage | SaveTemplate | ExportPng | ExportPngTransparent | ExportSvg | Delete | Snap
+            | DarkMode | PresentSteps | English | Indonesian | Shortcuts => return None,
         };
         let shift = if shift { Modifiers::SHIFT } else { Modifiers::NONE };
         Some(KeyboardShortcut::new(Modifiers::COMMAND | shift, key))
@@ -261,12 +284,15 @@ impl Command {
                     | Save
                     | SaveAs
                     | Quit
+                    | Find
                     | ZoomIn
                     | ZoomOut
                     | ZoomReset
                     | LeftSidebar
                     | RightSidebar
                     | DarkMode
+                    | English
+                    | Indonesian
                     | Shortcuts
             )
     }

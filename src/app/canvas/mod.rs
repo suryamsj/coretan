@@ -109,7 +109,7 @@ impl Canvas {
         self.paint(ed, ui, hover, &look);
         label_editor::show(ed, ui, look.dark);
 
-        if self.is_idle() && ed.editing.is_none() && !input.down {
+        if self.is_idle() && ed.editing.is_none() && !input.down && !ctx.egui_wants_keyboard_input() {
             ed.commit();
         }
         if over && self.palette_drag.is_none() {

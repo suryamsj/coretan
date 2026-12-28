@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 const ALLOWED: &[(&str, &[&str])] = &[
     ("domain", &[]),
     ("command", &[]),
+    ("lang", &[]),
     ("render", &["domain"]),
-    ("editor", &["domain", "render"]),
-    ("formats", &["domain", "render"]),
-    ("templates", &["domain", "formats"]),
-    ("platform", &["domain", "command"]),
-    ("ui", &["domain", "render"]),
-    ("app", &["domain", "command", "render", "editor", "formats", "templates", "platform", "ui"]),
+    ("editor", &["domain", "render", "lang"]),
+    ("formats", &["domain", "render", "lang"]),
+    ("templates", &["domain", "formats", "lang"]),
+    ("platform", &["domain", "command", "lang"]),
+    ("ui", &["domain", "render", "lang"]),
+    ("app", &["domain", "command", "render", "editor", "formats", "templates", "platform", "ui", "lang"]),
 ];
 
 fn sources(path: &Path, out: &mut Vec<PathBuf>) {

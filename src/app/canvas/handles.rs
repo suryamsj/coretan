@@ -47,7 +47,7 @@ impl Canvas {
 
     /// Titik "+" di luar tiap sisi untuk bikin sambungan cepat.
     pub fn quick_dots(&self, ed: &Editor, id: Id) -> Option<[(Side, Pos2); 4]> {
-        let g = ed.get(id)?.geo().filter(|g| g.kind != ShapeKind::Text)?;
+        let g = ed.get(id)?.geo().filter(|g| !matches!(g.kind, ShapeKind::Text | ShapeKind::Lifeline))?;
         let v = ed.view();
         Some(SIDES.map(|s| (s, v.to_screen(g.anchor(s)) + g.dir(s) * 22.0)))
     }

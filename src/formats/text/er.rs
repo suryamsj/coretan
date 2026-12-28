@@ -1,9 +1,9 @@
 //! Mermaid `erDiagram`.
 use super::cannot_read;
-use super::diagram::{Diagram, Link, Node};
+use super::diagram::{Diagram, Link, Node, Spot};
 use super::names::label;
 use crate::domain::layout::Flow;
-use crate::domain::{Dash, Head, ShapeKind};
+use crate::domain::{Column, Dash, Head, ShapeKind, rows};
 
 fn table(d: &mut Diagram, names: &mut Vec<String>, raw: &str) -> usize {
     // `p[Person]` = nama pendek dengan judul.
@@ -76,5 +76,30 @@ pub fn read(lines: &[(usize, String)]) -> Result<Diagram, String> {
             return Err(bad());
         }
     }
+    find_keys(&mut d);
     Ok(d)
+}
+
+/// Mermaid nggak menyebut kolom yang dihubungkan, jadi ditebak dari tanda dan nama kolomnya:
+/// `customer_id FK` di sebelah `CUSTOMER` menempel ke `id PK` milik `CUSTOMER`.
+fn find_keys(d: &mut Diagram) {
+    let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let columns: Vec<Vec<Option<Column>>> =
+        d.nodes.iter().map(|n| rows(&n.text).map(Column::parse).collect()).collect();
+    let names: Vec<String> =
+        d.nodes.iter().map(|n| plain(n.text.lines().next().unwrap_or_default())).collect();
+    let foreign = |child: usize, parent: usize| {
+        let name = names[parent].trim_end_matches('s');
+        let hit = |c: &Option<Column>| c.as_ref().is_some_and(|c| c.foreign && plain(&c.name).contains(name));
+        columns[child].iter().position(hit).filter(|_| !name.is_empty())
+    };
+    let primary = |t: usize| columns[t].iter().position(|c| c.as_ref().is_some_and(|c| c.primary));
+    for l in &mut d.links {
+        let (Spot::Node(a), Spot::Node(b)) = (l.from, l.to) else { continue };
+        if let Some(row) = foreign(b, a) {
+            l.rows = (primary(a), Some(row));
+        } else if let Some(row) = foreign(a, b) {
+            l.rows = (Some(row), primary(b));
+        }
+    }
 }

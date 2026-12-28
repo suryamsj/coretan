@@ -17,17 +17,25 @@ impl NativeMenu {
         vec![]
     }
     pub fn sync(&self, _: impl Fn(Command) -> Status) {}
+    pub fn relabel(&self) {}
 }
 
 #[cfg(any(target_os = "macos", windows))]
 mod native {
     use super::{Command, Status};
     use crate::command::{Item, MENUS};
+    use crate::lang::tr;
     use muda::accelerator::Accelerator;
     use muda::{
         AboutMetadata, CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu,
     };
     use std::sync::{Arc, mpsc};
+
+    /// Judul menu dan butir bawaan sistem, beserta tulisan Inggrisnya.
+    enum Title {
+        Menu(Submenu),
+        System(PredefinedMenuItem),
+    }
 
     enum Entry {
         Action(MenuItem),
@@ -36,6 +44,7 @@ mod native {
 
     pub struct NativeMenu {
         entries: Vec<(Command, Entry)>,
+        titles: Vec<(&'static str, Title)>,
         clicks: mpsc::Receiver<MenuId>,
         /// Menu hilang dari layar kalau ini dibuang.
         _menu: Menu,
@@ -71,7 +80,7 @@ mod native {
 
     impl NativeMenu {
         pub fn install(cc: &eframe::CreationContext<'_>) -> Option<Self> {
-            let (menu, entries) = build().ok()?;
+            let (menu, entries, titles) = build().ok()?;
             attach(&menu, cc)?;
             let (send, clicks) = mpsc::channel();
             let ctx = cc.egui_ctx.clone();
@@ -79,13 +88,31 @@ mod native {
                 let _ = send.send(e.id);
                 ctx.request_repaint();
             })));
-            Some(Self { entries, clicks, _menu: menu })
+            let made = Self { entries, titles, clicks, _menu: menu };
+            made.relabel();
+            Some(made)
         }
 
         /// Menu yang diklik sejak terakhir ditanya.
         pub fn poll(&self) -> Vec<Command> {
             let find = |clicked: MenuId| Command::all().find(|c| clicked == id(*c));
             self.clicks.try_iter().filter_map(find).collect()
+        }
+
+        /// Tulis ulang semuanya dalam bahasa yang lagi dipakai.
+        pub fn relabel(&self) {
+            for (c, entry) in &self.entries {
+                match entry {
+                    Entry::Action(i) => i.set_text(tr(c.label())),
+                    Entry::Toggle(i) => i.set_text(tr(c.label())),
+                }
+            }
+            for (text, title) in &self.titles {
+                match title {
+                    Title::Menu(m) => m.set_text(tr(text)),
+                    Title::System(i) => i.set_text(tr(text)),
+                }
+            }
         }
 
         /// Samakan status redup dan centang dengan keadaan aplikasi.
@@ -108,28 +135,45 @@ mod native {
         }
     }
 
-    fn build() -> muda::Result<(Menu, Vec<(Command, Entry)>)> {
+    type Built = (Menu, Vec<(Command, Entry)>, Vec<(&'static str, Title)>);
+
+    fn build() -> muda::Result<Built> {
         let menu = Menu::new();
         let mut entries = vec![];
+        let mut titles = vec![];
+        let mut system = |text, item: PredefinedMenuItem| {
+            titles.push((text, Title::System(item.clone())));
+            item
+        };
+        let about = system("About Coretan", about());
         let quit = action(Command::Quit);
         if cfg!(target_os = "macos") {
             let app = Submenu::new("Coretan", true);
             app.append_items(&[
-                &about(),
+                &about,
                 &PredefinedMenuItem::separator(),
-                &PredefinedMenuItem::services(None),
+                &system("Services", PredefinedMenuItem::services(None)),
                 &PredefinedMenuItem::separator(),
-                &PredefinedMenuItem::hide(None),
-                &PredefinedMenuItem::hide_others(None),
-                &PredefinedMenuItem::show_all(None),
+                &system("Hide Coretan", PredefinedMenuItem::hide(None)),
+                &system("Hide Others", PredefinedMenuItem::hide_others(None)),
+                &system("Show All", PredefinedMenuItem::show_all(None)),
                 &PredefinedMenuItem::separator(),
                 &quit,
             ])?;
             menu.append(&app)?;
         }
+        let window = Submenu::new("Window", true);
+        if cfg!(target_os = "macos") {
+            window.append_items(&[
+                &system("Minimize", PredefinedMenuItem::minimize(None)),
+                &system("Zoom", PredefinedMenuItem::maximize(None)),
+                &system("Toggle Full Screen", PredefinedMenuItem::fullscreen(None)),
+            ])?;
+        }
         for (title, items) in MENUS {
             if cfg!(target_os = "macos") && *title == "Help" {
-                menu.append(&window_menu()?)?;
+                menu.append(&window)?;
+                titles.push(("Window", Title::Menu(window.clone())));
             }
             let sub = Submenu::new(title, true);
             for item in *items {
@@ -150,24 +194,15 @@ mod native {
             if cfg!(windows) {
                 match *title {
                     "File" => sub.append_items(&[&PredefinedMenuItem::separator(), &quit])?,
-                    "Help" => sub.append_items(&[&PredefinedMenuItem::separator(), &about()])?,
+                    "Help" => sub.append_items(&[&PredefinedMenuItem::separator(), &about])?,
                     _ => {}
                 }
             }
             menu.append(&sub)?;
+            titles.push((title, Title::Menu(sub)));
         }
         entries.push((Command::Quit, Entry::Action(quit)));
-        Ok((menu, entries))
-    }
-
-    fn window_menu() -> muda::Result<Submenu> {
-        let window = Submenu::new("Window", true);
-        window.append_items(&[
-            &PredefinedMenuItem::minimize(None),
-            &PredefinedMenuItem::maximize(None),
-            &PredefinedMenuItem::fullscreen(None),
-        ])?;
-        Ok(window)
+        Ok((menu, entries, titles))
     }
 
     #[cfg(target_os = "macos")]
