@@ -48,7 +48,7 @@ fn drawio_shapes_containers_tables_and_edges() {
     let orders = by_text(p, "orders\nPK id\nFK user_id");
     let users = by_text(p, "users\nPK  id");
     let (_, c) = link(p, orders.id, users.id);
-    assert_eq!((c.a.head, c.b.head), (Head::Many, Head::None));
+    assert_eq!((c.a.head, c.b.head), (Head::Many, Head::One));
 
     let mail = by_text(p, "Notify");
     assert_eq!((mail.shape().unwrap().0, mail.style.sketch), (ShapeKind::Document, 1));

@@ -3,6 +3,7 @@ mod class;
 pub mod diagram;
 mod er;
 mod flowchart;
+mod gantt;
 mod mindmap;
 mod names;
 mod sequence;
@@ -12,7 +13,7 @@ mod state;
 pub use diagram::Diagram;
 pub use sequence::Sequence;
 
-use crate::domain::{Element, Style};
+use crate::domain::{Element, Gantt, Style};
 use crate::lang::{tr, trf};
 
 pub struct Parsed {
@@ -24,6 +25,8 @@ pub struct Parsed {
 pub enum Body {
     Graph(Diagram),
     Sequence(Sequence),
+    /// Judul dan pekerjaannya.
+    Gantt(String, Gantt),
 }
 
 impl Parsed {
@@ -32,6 +35,7 @@ impl Parsed {
         match &self.body {
             Body::Graph(d) => d.elements(look),
             Body::Sequence(s) => s.elements(look),
+            Body::Gantt(title, g) => vec![gantt::element(title, g, look)],
         }
     }
 
@@ -40,13 +44,13 @@ impl Parsed {
         match &self.body {
             Body::Graph(d) => (d.nodes.len(), d.links.len()),
             Body::Sequence(s) => (s.shapes(), s.links()),
+            Body::Gantt(_, g) => (g.tasks.iter().filter(|t| !t.section).count(), 0),
         }
     }
 }
 
 /// Kepala Mermaid yang dikenal tapi belum bisa dibaca.
 const UNREAD: &[&str] = &[
-    "gantt",
     "pie",
     "journey",
     "gitGraph",
@@ -99,9 +103,10 @@ pub fn read(text: &str) -> Option<Result<Parsed, String>> {
         }
         "classDiagram" | "classDiagram-v2" if second.is_none() => graph("class diagram", class::read(body)),
         "erDiagram" if second.is_none() => graph("ER diagram", er::read(body)),
+        "gantt" if second.is_none() => done("Gantt chart", gantt::read(body).map(|(t, g)| Body::Gantt(t, g))),
         "mindmap" if second.is_none() => graph("mind map", mindmap::read(body)),
         _ if UNREAD.contains(&first) && second.is_none() => Some(Err(trf(
-            "Coretan can't read {} yet. It reads flowchart, sequence, class, state, ER, mindmap, and SQL.",
+            "Coretan can't read {} yet. It reads flowchart, sequence, class, state, ER, gantt, mindmap, and SQL.",
             &[&first],
         ))),
         _ if sql::looks_like(text) => graph("ER diagram", sql::read(text)),

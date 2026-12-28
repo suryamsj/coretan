@@ -150,6 +150,15 @@ impl NodeState {
         self.sim.role != Role::Client && self.sim.alive() == 0
     }
 
+    /// Seberapa penuh, 0..1. `None` untuk yang nggak punya batas.
+    pub fn fullness(&self) -> Option<f32> {
+        match self.sim.role {
+            Role::Client => None,
+            Role::Queue => Some((self.waiting as f32 / self.sim.room.max(1) as f32).clamp(self.busy, 1.0)),
+            _ => Some(self.busy),
+        }
+    }
+
     pub fn level(&self) -> Level {
         let turned_away = self.sim.role != Role::Client && self.stats.fail_share() > 0.01;
         let queue = self.sim.role == Role::Queue;

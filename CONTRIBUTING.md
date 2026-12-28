@@ -38,7 +38,7 @@ buat menjelaskan alasan, bukan mengulang isi kodenya.
 | `lang` | Bahasa antarmuka dan terjemahannya | - |
 | `render` | Elemen jadi garis dan teks, efek coretan, font | `domain` |
 | `editor` | Pilihan, undo, halaman, clipboard, zoom | `domain`, `render`, `lang` |
-| `formats` | Baca draw.io, Excalidraw, Mermaid, dan SQL; tulis SVG, PNG, PDF, dan Mermaid | `domain`, `render`, `lang` |
+| `formats` | Baca draw.io, Excalidraw, Mermaid, dan SQL; tulis semuanya kecuali SQL, plus SVG, PNG, dan PDF | `domain`, `render`, `lang` |
 | `templates` | Diagram contoh | `domain`, `formats`, `lang` |
 | `platform` | Menu native, file cadangan, template buatan sendiri | `domain`, `command`, `lang` |
 | `ui` | Tema, ikon, tombol | `domain`, `render`, `lang` |
@@ -55,7 +55,7 @@ Kanvas dan export memakai daftar gambar yang sama dari `render`, jadi hasilnya s
    ukuran bawaan (kelipatan 20), dan fungsi gambarnya.
 2. Tulis fungsi gambarnya di file kategori yang cocok, misalnya `infra.rs`. Pakai `Figure::new`
    kalau teksnya di dalam, `Figure::icon` kalau teksnya di bawah.
-3. Kalau draw.io punya padanannya, daftarin namanya di `exact_kind` (`src/formats/drawio.rs`).
+3. Kalau draw.io punya padanannya, daftarin namanya di `exact_kind` (`src/formats/drawio/mod.rs`).
 4. Jalanin `cargo test`, lalu lihat `target/shots/shapes.png`.
 
 Palet, ikon, export, dan sambungan konektor langsung ikut. Nama variannya tersimpan di file

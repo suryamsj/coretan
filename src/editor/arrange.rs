@@ -15,6 +15,20 @@ impl Editor {
         }
     }
 
+    pub fn set_locked(&mut self, on: bool) {
+        let ids = self.page_ref().with_contents(&self.selection);
+        self.elems_mut().iter_mut().filter(|e| ids.contains(&e.id)).for_each(|e| e.locked = on);
+    }
+
+    pub fn unlock_all(&mut self) {
+        self.elems_mut().iter_mut().for_each(|e| e.locked = false);
+    }
+
+    pub fn set_link(&mut self, link: Option<Goto>) {
+        let sel = self.selection.clone();
+        self.elems_mut().iter_mut().filter(|e| sel.contains(&e.id)).for_each(|e| e.link = link.clone());
+    }
+
     /// Urutan muncul di presentasi bertahap untuk yang terpilih.
     pub fn set_step(&mut self, step: Option<u32>) {
         let sel = self.selection.clone();
@@ -23,10 +37,12 @@ impl Editor {
 
     /// `to`: -2 paling belakang, -1 mundur, 1 maju, 2 paling depan.
     pub fn reorder(&mut self, to: i32) {
-        let sel = self.selection.clone();
-        let v = self.elems_mut();
+        // Swimlane pindah bareng isinya.
+        let pools: Vec<Id> = self.selected().filter(|e| e.is_pool()).map(|e| e.id).collect();
+        let mut sel = self.selection.clone();
+        sel.extend(self.page_ref().with_contents(&pools));
         let is = |e: &Element| sel.contains(&e.id);
-        match to {
+        self.page_mut().keeping_pools(|v| match to {
             2 => v.sort_by_key(|e| is(e)),
             -2 => v.sort_by_key(|e| !is(e)),
             1 => (0..v.len().saturating_sub(1)).rev().for_each(|i| {
@@ -39,7 +55,7 @@ impl Editor {
                     v.swap(i, i - 1)
                 }
             }),
-        }
+        });
     }
 
     /// Unit yang diatur bareng: satu grup, atau satu elemen lepas (konektor nempel dilewati).
@@ -47,12 +63,13 @@ impl Editor {
         self.units_of(&self.selection)
     }
 
-    /// Isi kotak auto layout ikut kotaknya.
+    /// Isi kotak auto layout dan swimlane ikut kotaknya.
     pub fn units_of(&self, ids: &[Id]) -> Vec<(Vec<Id>, Rect)> {
         let page = self.page_ref();
+        let held: Vec<Id> = ids.iter().flat_map(|i| page.pool_contents(*i)).map(|c| c.0).collect();
         let mut out: Vec<(Option<Id>, Vec<Id>, Rect)> = vec![];
-        for e in self.elems().iter().filter(|e| ids.contains(&e.id)) {
-            if page.stack_of(e.id).is_some_and(|s| ids.contains(&s)) {
+        for e in self.elems().iter().filter(|e| ids.contains(&e.id) && !e.locked) {
+            if held.contains(&e.id) || page.stack_of(e.id).is_some_and(|s| ids.contains(&s)) {
                 continue;
             }
             if e.connector().is_some_and(|c| c.a.bind.is_some() || c.b.bind.is_some()) {
@@ -126,6 +143,18 @@ impl Editor {
             styles.iter().for_each(|f| f(&mut e.style));
             if let Some(c) = e.connector_mut() {
                 connectors.iter().for_each(|f| f(c));
+            }
+        }
+    }
+
+    /// Pasang relasi baku ke semua konektor terpilih.
+    pub fn set_relation(&mut self, r: &Relation) {
+        let ids = self.selection.clone();
+        for e in self.elems_mut().iter_mut().filter(|e| ids.contains(&e.id)) {
+            let mut dash = e.style.dash;
+            if let Some(c) = e.connector_mut() {
+                r.apply(c, &mut dash);
+                e.style.dash = dash;
             }
         }
     }

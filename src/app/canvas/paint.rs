@@ -1,11 +1,12 @@
 //! Lukis isi kanvas dan semua alat bantunya.
 use super::gestures::Drag;
-use super::handles::{GRAB, HANDLES};
+use super::handles::{GRAB, HANDLES, link_badge};
 use super::{Canvas, Look};
 use crate::domain::Kind;
 use crate::editor::{Editor, GRID, SIDES, Tool};
 use crate::lang::tr;
 use crate::render::paint::paint as paint_element;
+use crate::ui::icons::{self, Icon};
 use crate::ui::theme::Theme;
 use egui::{Align2, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
@@ -67,6 +68,25 @@ fn empty_hint(p: &Painter, r: Rect, t: &Theme) {
     );
 }
 
+/// Lambang tautan, dan gembok di benda terkunci yang lagi dipilih.
+fn paint_badges(ed: &Editor, p: &Painter, t: &Theme, hover: Option<Pos2>) {
+    for e in ed.elems() {
+        if let Some(r) = link_badge(ed, e) {
+            let hot = hover.is_some_and(|h| r.contains(h));
+            let (back, ink) = if hot { (t.accent, t.paper) } else { (t.paper, t.accent) };
+            p.rect(r, 6.0, back, Stroke::new(1.0, t.accent.gamma_multiply(0.5)), StrokeKind::Inside);
+            icons::paint(p, Icon::Link, r.shrink(3.0), ink);
+        }
+    }
+    for e in ed.selected().filter(|e| e.locked) {
+        let r = ed.view().rect(ed.box_of(e)).expand(4.0);
+        p.rect_stroke(r, 2.0, Stroke::new(1.0, t.muted), StrokeKind::Middle);
+        let at = Rect::from_center_size(r.right_top(), Vec2::splat(20.0));
+        p.rect(at, 6.0, t.paper, Stroke::new(1.0, t.muted), StrokeKind::Inside);
+        icons::paint(p, Icon::Lock, at.shrink(2.5), t.muted);
+    }
+}
+
 impl Canvas {
     pub fn paint(&self, ed: &Editor, ui: &Ui, hover: Option<Pos2>, look: &Look) {
         let t = &look.theme;
@@ -77,6 +97,7 @@ impl Canvas {
         }
         self.paint_elements(ed, p, look);
         self.paint_selection(ed, p, t);
+        paint_badges(ed, p, t, hover);
         self.paint_handles(ed, p, t, hover);
         self.paint_quick_dots(ed, p, t, hover);
         self.paint_bind_target(ed, p, t, hover);
@@ -103,7 +124,6 @@ impl Canvas {
 
     fn paint_elements(&self, ed: &Editor, p: &Painter, look: &Look) {
         let v = ed.view();
-        let editing = ed.editing.as_ref().map(|e| e.id);
         for e in ed.elems() {
             let Some(c) = ed.scene.get(e.id) else { continue };
             if v.rect(c.bounds).expand(20.0 * v.zoom.max(1.0)).intersects(ed.canvas) {
@@ -113,7 +133,7 @@ impl Canvas {
                     v,
                     look.theme.dark,
                     look.theme.paper,
-                    editing == Some(e.id),
+                    ed.editing.as_ref().filter(|i| i.id == e.id).map(|i| i.part.area(c)),
                     look.textures,
                 );
             }
@@ -147,7 +167,7 @@ impl Canvas {
             if ed.frame().is_some() {
                 let at = |h: Vec2| self.handle_pos(ed, h).unwrap();
                 p.add(Shape::closed_line([0, 2, 4, 6].map(|i| at(HANDLES[i])).to_vec(), thin));
-                for h in HANDLES {
+                for h in self.handles(ed) {
                     p.rect(
                         Rect::from_center_size(at(h), Vec2::splat(7.0)),
                         2.0,
@@ -161,7 +181,9 @@ impl Canvas {
                     paint_rotate_handle(p, q, hot, t);
                 }
             }
-        } else if let Some(e) = ed.single().filter(|e| e.connector().is_some() && ed.editing.is_none()) {
+        } else if let Some(e) =
+            ed.single().filter(|e| e.connector().is_some() && !e.locked && ed.editing.is_none())
+        {
             for (_, q, real) in ed.via_handles(e) {
                 knob(p, t, v.to_screen(q), if real { 5.0 } else { 3.5 }, !real);
             }

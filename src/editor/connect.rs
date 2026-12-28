@@ -23,7 +23,7 @@ impl Editor {
                     .map(|s| s.1);
                 let poly = g.outline();
                 let hit = side.is_some()
-                    || geometry::inside(p, &poly)
+                    || !e.is_pool() && geometry::inside(p, &poly)
                     || geometry::dist_polyline(p, &poly, true) < 8.0 / z;
                 // Di atas sebuah baris, barisnya yang ditempel, lewat sisi yang terdekat.
                 let local = g.local(p);

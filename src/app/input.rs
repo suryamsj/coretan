@@ -130,7 +130,7 @@ impl App {
             if ed.step_in_stack(x, y) {
                 return;
             }
-            let ids = ed.selection.clone();
+            let ids = ed.page_ref().with_contents(&ed.movable());
             ed.shift(&ids, vec2(x, y) * step);
         };
         match key {
@@ -144,7 +144,7 @@ impl App {
                 self.pick_tool(Tool::Select);
             }
             Key::Enter | Key::F2 => {
-                if let Some(id) = ed.single().map(|e| e.id) {
+                if let Some(id) = ed.single().filter(|e| !e.locked).map(|e| e.id) {
                     ed.start_edit(id);
                 }
             }

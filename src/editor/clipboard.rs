@@ -61,11 +61,17 @@ impl Editor {
         let mut new = remap(elems, &mut self.next_id);
         for e in &mut new {
             e.map_points(|p| p + offset);
+            // Salinannya ada untuk dipindah.
+            e.locked = false;
         }
         let inside: Vec<Id> =
             new.iter().filter_map(|e| e.stack.as_ref()).flat_map(|s| s.items.clone()).collect();
-        self.selection = new.iter().map(|e| e.id).filter(|i| !inside.contains(i)).collect();
+        let ids: Vec<Id> = new.iter().map(|e| e.id).filter(|i| !inside.contains(i)).collect();
         self.elems_mut().extend(new);
+        // Isi swimlane yang ikut ditempel nggak perlu dipilih satu-satu.
+        let page = self.page_ref();
+        let held: Vec<Id> = ids.iter().flat_map(|i| page.pool_contents(*i)).map(|c| c.0).collect();
+        self.selection = ids.into_iter().filter(|i| !held.contains(i)).collect();
         self.tool = Tool::Select;
     }
 

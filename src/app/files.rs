@@ -2,7 +2,8 @@
 use super::App;
 use super::canvas::Canvas;
 use crate::domain::{Doc, DocError, Element, Id, Page};
-use crate::formats::{self, export, image_file};
+use crate::formats::picture::Painter;
+use crate::formats::{self, drawio, excalidraw, export, image_file};
 use crate::lang::{tr, trf};
 use crate::platform::recovery::Recovery;
 use crate::render::Scene;
@@ -97,6 +98,7 @@ impl App {
         self.editor.load(doc, saved);
         self.canvas = Canvas::default();
         self.textures.clear();
+        self.saved_design = None;
         self.session.path = path;
         self.session.suggested = None;
     }
@@ -233,7 +235,7 @@ impl App {
         let ed = &self.editor;
         let elems: Vec<&Element> =
             if only_selection { ed.selected().collect() } else { ed.elems().iter().collect() };
-        let opt = export::Options { background };
+        let opt = export::Options { background, crop: None };
         Some(self.exporter.svg(&elems, &ed.scene, &ed.doc.images, &opt)?.0)
     }
 
@@ -256,18 +258,64 @@ impl App {
         self.save_export(kind, ext, data);
     }
 
-    fn save_export(&mut self, kind: &str, ext: &str, data: Result<Vec<u8>, String>) {
-        let bytes = match data {
-            Ok(b) => b,
-            Err(e) => return self.notify(e),
-        };
+    pub fn save_export(&mut self, kind: &str, ext: &str, data: Result<Vec<u8>, String>) {
+        match data {
+            Ok(b) => self.save_export_as(kind, ext, b, |name| trf("Exported {}", &[&name])),
+            Err(e) => self.notify(e),
+        }
+    }
+
+    fn save_export_as(&mut self, kind: &str, ext: &str, bytes: Vec<u8>, done: impl Fn(&str) -> String) {
         let dialog = rfd::FileDialog::new()
             .add_filter(kind, &[ext])
             .set_file_name(format!("{}.{ext}", self.doc_name()));
         let Some(p) = dialog.save_file() else { return };
         self.notify(match std::fs::write(&p, bytes) {
-            Ok(()) => trf("Exported {}", &[&file_name(&p)]),
+            Ok(()) => done(&file_name(&p)),
             Err(e) => trf("Could not export: {}", &[&e]),
+        });
+    }
+
+    pub fn write_drawio(&self, ctx: &Context) -> drawio::Written {
+        let doc = &self.editor.doc;
+        let pages: Vec<&Page> = doc.pages.iter().collect();
+        drawio::write(&pages, &Painter { ctx, exporter: &self.exporter, images: &doc.images })
+    }
+
+    /// Seluruh dokumen; draw.io juga kenal halaman.
+    pub fn export_drawio(&mut self, ctx: &Context) {
+        self.editor.finish_edit();
+        let w = self.write_drawio(ctx);
+        let n = w.pictures;
+        self.save_export_as("draw.io", "drawio", w.text.into_bytes(), |name| match n {
+            0 => trf("Exported {}", &[&name]),
+            _ => trf(
+                "Exported {}. {} shapes went in as pictures because draw.io doesn't have them.",
+                &[&name, &n],
+            ),
+        });
+    }
+
+    pub fn write_excalidraw(&self, ctx: &Context) -> excalidraw::Written {
+        let ed = &self.editor;
+        let whole = ed.selection.is_empty();
+        let elems: Vec<&Element> =
+            ed.elems().iter().filter(|e| whole || ed.selection.contains(&e.id)).collect();
+        let paint = Painter { ctx, exporter: &self.exporter, images: &ed.doc.images };
+        excalidraw::write(&elems, &ed.scene, &paint)
+    }
+
+    /// Pilihan, atau halaman ini; satu file Excalidraw cuma satu kanvas.
+    pub fn export_excalidraw(&mut self, ctx: &Context) {
+        self.editor.finish_edit();
+        let w = self.write_excalidraw(ctx);
+        let n = w.loose;
+        self.save_export_as("Excalidraw", "excalidraw", w.text.into_bytes(), |name| match n {
+            0 => trf("Exported {}", &[&name]),
+            _ => trf(
+                "Exported {}. {} shapes went in as loose lines because Excalidraw doesn't have them.",
+                &[&name, &n],
+            ),
         });
     }
 
@@ -278,7 +326,7 @@ impl App {
             let mut scene = Scene::default();
             scene.update(ctx, &p.elements);
             let elems: Vec<&Element> = p.elements.iter().collect();
-            let opt = export::Options { background: false };
+            let opt = export::Options { background: false, crop: None };
             Some(self.exporter.svg(&elems, &scene, &doc.images, &opt)?.0)
         };
         let svgs: Vec<String> = doc.pages.iter().filter_map(page_svg).collect();

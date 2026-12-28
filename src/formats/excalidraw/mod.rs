@@ -1,11 +1,17 @@
 //! Baca file `.excalidraw`.
-use super::values::{boundary_side, data_url, finite, fix_self_loop, hex};
+mod write;
+pub use write::{Written, write};
+
+use super::values::{as_rect, boundary_side, data_url, finite, fix_self_loop, hex};
 use super::{Imported, image_file};
 use crate::domain::geometry::{Geo, catmull};
 use crate::domain::*;
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 use serde_json::Value;
 use std::collections::HashMap;
+
+/// Garis pensil Excalidraw sekian kali lebih tebal dari angkanya.
+const PEN: f32 = 3.5;
 
 pub fn read(v: &Value) -> Result<Imported, String> {
     let empty = vec![];
@@ -82,6 +88,7 @@ pub fn read(v: &Value) -> Result<Imported, String> {
             },
             width: match e["strokeWidth"].as_f64().unwrap_or(2.0) as f32 {
                 _ if stroke.is_none() && !matches!(kind, "text" | "arrow" | "line") => 0.0,
+                w if matches!(kind, "freedraw" | "draw") => (finite(w) * PEN).clamp(0.5, 40.0),
                 2.0 => 1.75,
                 4.0 => 3.5,
                 w => finite(w).clamp(0.5, 40.0),
@@ -109,12 +116,9 @@ pub fn read(v: &Value) -> Result<Imported, String> {
             style,
             text: label.map(|l| text(l)).unwrap_or_default(),
             angle: norm_angle(num(e, "angle")),
-            image: None,
-            step: None,
-            stack: None,
-            brand: None,
-            sim: None,
-            kind: shape(ShapeKind::Rect),
+            locked: e["locked"] == true,
+            link: e["link"].as_str().filter(|l| !l.trim().is_empty()).map(|l| Goto::Web(l.trim().into())),
+            ..Element::new(0, Style::default(), "", shape(ShapeKind::Rect))
         };
         let pts = || -> Vec<Pos2> {
             let at = |p: &Value, i: usize| finite(p[i].as_f64().unwrap_or(0.0) as f32);
@@ -139,7 +143,8 @@ pub fn read(v: &Value) -> Result<Imported, String> {
                 el.kind = Kind::Shape { shape: ShapeKind::Text, rect, wrap };
                 // Font kita beda lebar; teks rata tengah digeser supaya tengahnya tetap.
                 if !wrap && e["textAlign"] == "center" && !el.text.is_empty() {
-                    el.kind = shape(ShapeKind::Rect);
+                    let rect = rect.expand2(vec2(el.style.font_size, el.style.font_size * 0.5));
+                    el.kind = Kind::Shape { shape: ShapeKind::Rect, rect, wrap: false };
                     el.style.width = 0.0;
                 }
             }
@@ -197,15 +202,29 @@ pub fn read(v: &Value) -> Result<Imported, String> {
                     None => Head::None,
                     Some("triangle") => Head::Triangle,
                     Some("triangle_outline") => Head::Hollow,
+                    Some("diamond_outline") => Head::OpenDiamond,
                     Some(s) if s.starts_with("diamond") => Head::Diamond,
+                    Some("cardinality_one" | "crowfoot_one" | "cardinality_exactly_one") => Head::One,
+                    Some("cardinality_zero_or_one") => Head::ZeroOne,
+                    Some("cardinality_one_or_many" | "crowfoot_one_or_many") => Head::OneMany,
+                    Some("cardinality_zero_or_many") => Head::ZeroMany,
                     Some(s) if s.contains("many") || s == "crowfoot" => Head::Many,
                     Some(s) if s == "dot" || s.starts_with("circle") => Head::Dot,
                     Some(_) => Head::Arrow,
                 };
                 let elbow = e["elbowed"] == true;
                 let closed = p.len() > 3 && p[0].distance(p[p.len() - 1]) < 1.0;
+                if let Some(rect) = as_rect(&p).filter(|_| closed && kind == "line") {
+                    el.style.width = if stroke.is_some() { el.style.width } else { 0.0 };
+                    el.kind = Kind::Shape { shape: ShapeKind::Rect, rect, wrap: false };
+                    out.push(el);
+                    continue;
+                }
                 if closed && el.style.fill.take().is_some() {
                     skipped += 1; // Isian poligon bebas belum ada, garisnya tetap masuk.
+                    if stroke.is_none() {
+                        continue;
+                    }
                 }
                 if p.len() > 40 && kind == "line" {
                     el.kind = Kind::Draw { pts: if rounded { catmull(&p) } else { p } };
@@ -214,6 +233,7 @@ pub fn read(v: &Value) -> Result<Imported, String> {
                     el.kind = Kind::Connector(Connector {
                         a: End { pos: a, bind: bind("startBinding"), head: head("startArrowhead") },
                         b: End { pos: b, bind: bind("endBinding"), head: head("endArrowhead") },
+                        ends: Default::default(),
                         route: match (elbow, rounded && !p.is_empty()) {
                             (true, _) => Route::Elbow,
                             (_, true) => Route::Curved,

@@ -44,14 +44,8 @@ pub fn org_chart(look: &Style) -> Vec<Element> {
 
 pub fn process(look: &Style) -> Vec<Element> {
     let mut b = Board::new(look);
-    for (i, lane) in [pick("Employee", "Karyawan"), pick("Manager", "Manajer"), pick("Finance", "Keuangan")]
-        .iter()
-        .enumerate()
-    {
-        let y = i as f32 * 160.0;
-        b.shape(ShapeKind::Rect, [0.0, y, 1000.0, 160.0], "", (i % 2 == 0).then_some(GRAY));
-        b.text(16.0, y + 12.0, 16.0, lane);
-    }
+    let lanes = [pick("Employee", "Karyawan"), pick("Manager", "Manajer"), pick("Finance", "Keuangan")];
+    b.pool([-30.0, 0.0, 1030.0, 480.0], &lanes, Some(GRAY));
     use Side::*;
     let start =
         b.shape(ShapeKind::Terminator, [60.0, 50.0, 140.0, 60.0], pick("Start", "Mulai"), Some(GREEN));
@@ -143,5 +137,33 @@ pub fn timeline(look: &Style) -> Vec<Element> {
         let note = b.shape(ShapeKind::Note, [x + 10.0, 150.0, 150.0, 100.0], result, None);
         b.elems[note as usize - 1].style.font_size = 16.0;
     }
+    b.elems
+}
+
+pub fn gantt(look: &Style) -> Vec<Element> {
+    let task = |name: (&str, &str), start: Date, days, after, done| {
+        let name = pick(name.0, name.1);
+        Task { after, done, ..Task::new(name, start, days) }
+    };
+    let monday = Date::new(2026, 1, 5).unwrap_or(Date(0));
+    let mut tasks = vec![
+        Task::section(pick("Planning", "Perencanaan")),
+        task(("Interviews", "Wawancara"), monday, 5, None, 100),
+        task(("Requirements", "Kebutuhan"), monday, 4, Some(1), 60),
+        Task::section(pick("Building", "Pengerjaan")),
+        task(("Design", "Desain"), monday, 7, Some(2), 20),
+        task(("Back end", "Back end"), monday, 12, Some(2), 0),
+        task(("Front end", "Front end"), monday, 10, Some(4), 0),
+        Task::section(pick("Release", "Rilis")),
+        task(("Testing", "Uji coba"), monday, 5, Some(6), 0),
+        task(("Launch", "Peluncuran"), monday, 0, Some(8), 0),
+    ];
+    tasks[8].critical = true;
+    let mut b = Board::new(look);
+    let id =
+        b.shape(ShapeKind::Gantt, [0.0, 0.0, 1040.0, 400.0], pick("App project", "Proyek aplikasi"), None);
+    let e = &mut b.elems[id as usize - 1];
+    e.style.font_size = 16.0;
+    e.gantt = Some(Gantt { tasks, workdays: true, indonesian: pick(false, true) });
     b.elems
 }

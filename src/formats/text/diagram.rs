@@ -33,6 +33,8 @@ pub struct Link {
     pub width: f32,
     /// Baris tabel yang dihubungkan, kalau ujungnya tabel.
     pub rows: (Option<usize>, Option<usize>),
+    /// Tulisan di dekat ujung awal dan akhirnya.
+    pub ends: [String; 2],
 }
 
 #[derive(Clone, Debug, Default)]
@@ -70,6 +72,7 @@ impl Link {
             dash: Dash::Solid,
             width: 1.75,
             rows: (None, None),
+            ends: Default::default(),
         }
     }
     pub fn label(mut self, text: impl Into<String>) -> Self {
@@ -267,33 +270,19 @@ impl Diagram {
             Spot::Group(g) => (self.nodes.len() + g) as Id + 1,
         };
         let mut next = (self.nodes.len() + self.groups.len()) as Id;
-        let make = |id: Id, style: Style, text: &str, kind: Kind| Element {
-            id,
-            seed: id.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 12,
-            group: None,
-            style,
-            text: text.into(),
-            angle: 0.0,
-            image: None,
-            step: None,
-            stack: None,
-            brand: None,
-            sim: None,
-            kind,
-        };
         let (mut boxes, mut shapes, mut links) = (vec![], vec![], vec![]);
         for (spot, rect) in &block.spots {
             match spot {
                 Spot::Group(g) => {
                     let st = Style { stroke: [134, 142, 150], fill: Some([244, 246, 248]), ..style.clone() };
                     let kind = Kind::Shape { shape: ShapeKind::Rounded, rect: *rect, wrap: false };
-                    boxes.push(make(id(*spot), st, "", kind));
+                    boxes.push(Element::new(id(*spot), st, "", kind));
                     if !self.groups[*g].title.is_empty() {
                         next += 1;
                         let st = Style { font_size: TITLE_FONT, ..style.clone() };
                         let at = Rect::from_min_size(rect.min + vec2(14.0, 10.0), vec2(40.0, 20.0));
                         let kind = Kind::Shape { shape: ShapeKind::Text, rect: at, wrap: false };
-                        boxes.push(make(next, st, &self.groups[*g].title, kind));
+                        boxes.push(Element::new(next, st, &self.groups[*g].title, kind));
                     }
                 }
                 Spot::Node(i) => {
@@ -303,7 +292,7 @@ impl Diagram {
                         (st.font, st.font_size) = (Font::Mono, CARD_FONT);
                     }
                     let kind = Kind::Shape { shape: n.shape, rect: *rect, wrap: false };
-                    let made = make(id(*spot), st, &n.text, kind);
+                    let made = Element::new(id(*spot), st, &n.text, kind);
                     shapes.push(Element { brand: n.brand.map(str::to_owned), sim: n.sim, ..made });
                 }
             }
@@ -322,13 +311,10 @@ impl Diagram {
             };
             next += 1;
             let st = Style { font_size: LABEL_FONT, dash: l.dash, width: l.width, ..style.clone() };
-            let c = Connector {
-                a: end(l.from, sides.0, l.rows.0, l.heads.0),
-                b: end(l.to, sides.1, l.rows.1, l.heads.1),
-                route: self.route,
-                via: track.filter(|_| l.rows == (None, None)).map(|t| t.via.clone()).unwrap_or_default(),
-            };
-            links.push(make(next, st, &l.text, Kind::Connector(c)));
+            let (a, b) = (end(l.from, sides.0, l.rows.0, l.heads.0), end(l.to, sides.1, l.rows.1, l.heads.1));
+            let via = track.filter(|_| l.rows == (None, None)).map(|t| t.via.clone()).unwrap_or_default();
+            let c = Connector { ends: l.ends.clone(), ..Connector::new(a, b, self.route).via(via) };
+            links.push(Element::new(next, st, &l.text, Kind::Connector(c)));
         }
         boxes.into_iter().chain(links).chain(shapes).collect()
     }

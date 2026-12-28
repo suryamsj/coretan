@@ -32,6 +32,10 @@ fn rect(e: &Element) -> Rect {
 
 /// `None` kalau nggak ada shape sama sekali.
 pub fn write(elems: &[Element]) -> Option<Written> {
+    if let Some(w) = gantt(elems) {
+        return Some(w);
+    }
+    let elems = &lanes_as_boxes(elems);
     let mut page = Page { shapes: vec![], texts: vec![], links: vec![], loose: vec![], skipped: 0 };
     let bound = |b: Option<Bind>| b.map(|b| b.id).filter(|id| elems.iter().any(|e| e.id == *id));
     for e in elems {
@@ -65,6 +69,62 @@ pub fn write(elems: &[Element]) -> Option<Written> {
     } else {
         Some(flowchart(page))
     }
+}
+
+/// Cuma kalau nggak ada diagram lain di situ, karena satu teks Mermaid cuma memuat satu diagram.
+fn gantt(elems: &[Element]) -> Option<Written> {
+    let shapes = || elems.iter().filter(|e| e.shape().is_some() && !e.is_text());
+    let e = shapes().next().filter(|e| e.is_gantt() && shapes().count() == 1)?;
+    let g = e.gantt.as_ref()?;
+    // Titik dua memisahkan nama dan jadwalnya; titik koma dan pagar mengakhiri baris.
+    let clean = |s: &str| s.replace([':', ';', '#', '\n'], " ").trim().to_owned();
+    let mut out = String::from("gantt\n");
+    if !e.text.trim().is_empty() {
+        let _ = writeln!(out, "    title {}", clean(&e.text));
+    }
+    out += "    dateFormat YYYY-MM-DD\n";
+    if g.workdays {
+        out += "    excludes weekends\n";
+    }
+    for (i, t) in g.tasks.iter().enumerate() {
+        let name = Some(clean(&t.name)).filter(|n| !n.is_empty()).unwrap_or_else(|| "-".into());
+        if t.section {
+            let _ = writeln!(out, "    section {name}");
+            continue;
+        }
+        let tags = [
+            (t.critical, "crit, "),
+            (t.done >= 100, "done, "),
+            ((1..100).contains(&t.done), "active, "),
+            (t.days == 0, "milestone, "),
+        ];
+        let tags: String = tags.iter().filter(|t| t.0).map(|t| t.1).collect();
+        let start = t.after.map_or(t.start.to_string(), |a| format!("after t{}", a + 1));
+        let _ = writeln!(out, "    {name} :{tags}t{}, {start}, {}d", i + 1, t.days);
+    }
+    Some(Written { text: out, skipped: elems.len() - 1 })
+}
+
+/// Mermaid nggak kenal swimlane, jadi tiap lajur yang ada isinya ditulis sebagai kotak pengelompok.
+fn lanes_as_boxes(elems: &[Element]) -> Vec<Element> {
+    let mut next = elems.iter().map(|e| e.id).max().unwrap_or(0);
+    let mut out = vec![];
+    for e in elems {
+        let Some(lanes) = e.lanes.as_ref().filter(|_| e.is_pool()) else {
+            out.push(e.clone());
+            continue;
+        };
+        for (i, lane) in lanes.list.iter().enumerate() {
+            let Some(rect) = e.lane_rect(i) else { continue };
+            let inside = |o: &Element| o.id != e.id && o.shape().is_some_and(|s| rect.contains_rect(s.1));
+            if elems.iter().any(inside) {
+                next += 1;
+                let kind = Kind::Shape { shape: ShapeKind::Rect, rect, wrap: false };
+                out.push(Element::new(next, e.style.clone(), &lane.name, kind));
+            }
+        }
+    }
+    out
 }
 
 /// Teks dalam tanda kutip.
@@ -112,7 +172,7 @@ fn arrow(l: &Link) -> (String, bool) {
         (a, b) = (b, a);
     }
     let mark = |h: Head, plain: &'static str| match h {
-        Head::None => "",
+        Head::None | Head::One | Head::ZeroOne => "",
         Head::Dot => "o",
         Head::Diamond | Head::OpenDiamond => "x",
         _ => plain,
@@ -123,7 +183,12 @@ fn arrow(l: &Link) -> (String, bool) {
         _ => ["-.-", "-.-"],
     };
     let line = if b == Head::None { line[1] } else { line[0] };
-    let text = if l.elem.text.is_empty() { String::new() } else { format!("|{}|", quoted(&l.elem.text)) };
+    // Flowchart nggak punya tulisan di ujung, jadi digabung dengan yang di tengah.
+    let [start, end] = &l.c.ends;
+    let (start, end) = if flip { (end, start) } else { (start, end) };
+    let text = [start, &l.elem.text, end].map(|t| t.trim()).into_iter().filter(|t| !t.is_empty());
+    let text = text.collect::<Vec<_>>().join(" ");
+    let text = if text.is_empty() { text } else { format!("|{}|", quoted(&text)) };
     (format!("{}{line}{}{text}", mark(a, "<"), mark(b, ">")), flip)
 }
 
@@ -261,8 +326,14 @@ fn er(p: Page) -> Written {
         out += "    }\n";
     }
     for l in &p.links {
-        let a = if l.c.a.head == Head::Many { "}o" } else { "||" };
-        let b = if l.c.b.head == Head::Many { "o{" } else { "||" };
+        // Tandanya dibaca dari garis ke tabel, jadi sisi kiri dan kanannya bercermin.
+        let mark = |h: Head| match h {
+            Head::ZeroOne => ["|o", "o|"],
+            Head::OneMany => ["}|", "|{"],
+            Head::ZeroMany | Head::Many => ["}o", "o{"],
+            _ => ["||", "||"],
+        };
+        let (a, b) = (mark(l.c.a.head)[0], mark(l.c.b.head)[1]);
         let line = if l.elem.style.dash == Dash::Solid { "--" } else { ".." };
         let _ = writeln!(out, "    {} {a}{line}{b} {} : {}", names[&l.a], names[&l.b], quoted(&l.elem.text));
     }
@@ -307,7 +378,11 @@ fn class_diagram(p: Page) -> Written {
         let (a, b) = (mark(l.c.a.head, ["<|", "<"]), mark(l.c.b.head, ["|>", ">"]));
         let text = l.elem.text.trim().replace('\n', " ");
         let text = if text.is_empty() { text } else { format!(" : {text}") };
-        let _ = writeln!(out, "    {} {a}{line}{b} {}{text}", names[&l.a], names[&l.b]);
+        let [many_a, many_b] = l.c.ends.each_ref().map(|t| match t.trim() {
+            "" => String::new(),
+            t => format!("\"{}\" ", t.replace('"', "'").replace('\n', " ")),
+        });
+        let _ = writeln!(out, "    {} {many_a}{a}{line}{b} {many_b}{}{text}", names[&l.a], names[&l.b]);
     }
     Written { text: out, skipped: p.skipped + p.texts.len() }
 }

@@ -2,7 +2,7 @@
 use super::Canvas;
 use crate::domain::*;
 use crate::editor::{Editor, SIDES, Tool};
-use egui::{Pos2, Vec2, emath::Rot2, vec2};
+use egui::{Pos2, Rect, Vec2, emath::Rot2, vec2};
 
 pub const HANDLES: [Vec2; 8] = [
     vec2(-1., -1.),
@@ -18,9 +18,28 @@ pub const HANDLES: [Vec2; 8] = [
 /// Jarak klik ke titik sambung dan pegangan putar, dalam piksel layar.
 pub const GRAB: f32 = 10.0;
 
+/// Lambang tautan di luar sudut kanan bawah, dalam piksel layar.
+pub fn link_badge(ed: &Editor, e: &Element) -> Option<Rect> {
+    e.link.as_ref().filter(|l| l.usable(ed.doc.pages.len()))?;
+    let corner = ed.view().rect(ed.box_of(e)).right_bottom();
+    Some(Rect::from_min_size(corner + vec2(7.0, 5.0), Vec2::splat(20.0)))
+}
+
+/// Tujuan lambang tautan yang ada di bawah kursor.
+pub fn linked_at(ed: &Editor, screen: Pos2) -> Option<Goto> {
+    let hit = |e: &&Element| link_badge(ed, e).is_some_and(|r| r.contains(screen));
+    ed.elems().iter().rev().find(hit)?.link.clone()
+}
+
 impl Canvas {
     pub fn resizable(&self, ed: &Editor) -> bool {
         ed.editing.is_none() && ed.selected().any(|e| e.connector().is_none())
+    }
+
+    /// Tinggi Gantt chart mengikuti jumlah pekerjaannya, jadi cuma lebarnya yang bisa ditarik.
+    pub fn handles(&self, ed: &Editor) -> impl Iterator<Item = Vec2> + use<> {
+        let flat = ed.single().is_some_and(Element::is_gantt);
+        HANDLES.into_iter().filter(move |h| !flat || h.y == 0.0)
     }
 
     pub fn handle_pos(&self, ed: &Editor, h: Vec2) -> Option<Pos2> {
@@ -34,8 +53,8 @@ impl Canvas {
         if !self.resizable(ed) || ed.tool != Tool::Select {
             return None;
         }
-        // Kotak auto layout selalu tegak.
-        if ed.single().is_some_and(|e| e.stack.is_some()) {
+        // Kotak auto layout dan swimlane selalu tegak.
+        if ed.single().is_some_and(Element::upright) {
             return None;
         }
         let (_, angle) = ed.frame()?;
@@ -46,12 +65,15 @@ impl Canvas {
         if !self.resizable(ed) || ed.tool != Tool::Select {
             return None;
         }
-        HANDLES.into_iter().find(|h| self.handle_pos(ed, *h).is_some_and(|q| q.distance(screen) < 8.0))
+        self.handles(ed).find(|h| self.handle_pos(ed, *h).is_some_and(|q| q.distance(screen) < 8.0))
     }
 
     /// Titik "+" di luar tiap sisi untuk bikin sambungan cepat.
     pub fn quick_dots(&self, ed: &Editor, id: Id) -> Option<[(Side, Pos2); 4]> {
-        let g = ed.get(id)?.geo().filter(|g| !matches!(g.kind, ShapeKind::Text | ShapeKind::Lifeline))?;
+        let g = ed
+            .get(id)?
+            .geo()
+            .filter(|g| !matches!(g.kind, ShapeKind::Text | ShapeKind::Lifeline | ShapeKind::Pool))?;
         let v = ed.view();
         Some(SIDES.map(|s| (s, v.to_screen(g.anchor(s)) + g.dir(s) * 22.0)))
     }
@@ -68,7 +90,9 @@ impl Canvas {
         let v = ed.view();
         ed.elems()
             .iter()
-            .filter_map(|e| Some((e.id, e.geo().filter(|g| g.kind != ShapeKind::Text)?.aabb())))
+            .filter_map(|e| {
+                Some((e.id, e.geo().filter(|g| !matches!(g.kind, ShapeKind::Text | ShapeKind::Pool))?.aabb()))
+            })
             .filter(|(_, r)| v.rect(*r).expand(30.0).contains(p))
             .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
             .map(|x| x.0)

@@ -261,7 +261,7 @@ fn draw(mut tables: Vec<Table>, refs: &[Reference]) -> Diagram {
             };
             let key = row(&tables[parent], r.keys.first())
                 .or_else(|| tables[parent].columns.iter().position(|c| c.primary));
-            let link = Link::new(parent, child).heads(Head::None, Head::Many);
+            let link = Link::new(parent, child).heads(Head::One, Head::ZeroMany);
             d.links.push(link.rows(key, row(&tables[child], r.columns.first())));
         }
     }

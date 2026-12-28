@@ -3,7 +3,7 @@ use super::App;
 use super::dialogs::{Dialog, modal};
 use super::preview::Preview;
 use crate::domain::Style;
-use crate::formats::text::{self, Parsed};
+use crate::formats::text::{self, Body, Parsed};
 use crate::lang::{pick, tr, trf};
 use crate::ui::theme::Theme;
 use crate::ui::widgets::name;
@@ -32,6 +32,11 @@ const EXAMPLES: &[(&str, &str, &str)] = &[
         "CREATE TABLE pelanggan (\n  id INT PRIMARY KEY,\n  nama VARCHAR(100)\n);\n\nCREATE TABLE pesanan (\n  id INT PRIMARY KEY,\n  pelanggan_id INT REFERENCES pelanggan(id),\n  total DECIMAL(10,2)\n);\n",
     ),
     (
+        "Gantt",
+        "gantt\n    title Website launch\n    dateFormat YYYY-MM-DD\n    excludes weekends\n    section Design\n    Wireframes :done, a1, 2026-01-05, 5d\n    Visual design :active, a2, after a1, 7d\n    section Build\n    Front end :crit, b1, after a2, 10d\n    Testing :b2, after b1, 5d\n    Launch :milestone, after b2, 0d\n",
+        "gantt\n    title Peluncuran website\n    dateFormat YYYY-MM-DD\n    excludes weekends\n    section Desain\n    Wireframe :done, a1, 2026-01-05, 5d\n    Desain visual :active, a2, after a1, 7d\n    section Pengerjaan\n    Front end :crit, b1, after a2, 10d\n    Uji coba :b2, after b1, 5d\n    Rilis :milestone, after b2, 0d\n",
+    ),
+    (
         "Mind map",
         "mindmap\n  root((Launch))\n    Product\n      Pricing\n      Demo\n    Marketing\n      Website\n      Events\n",
         "mindmap\n  root((Peluncuran))\n    Produk\n      Harga\n      Demo\n    Pemasaran\n      Website\n      Acara\n",
@@ -57,6 +62,9 @@ pub struct TextBox {
 pub fn summary(p: &Parsed) -> String {
     let (shapes, links) = p.counts();
     let count = |n: usize, one, many| if n == 1 { tr(one).to_owned() } else { trf(many, &[&n]) };
+    if matches!(p.body, Body::Gantt(..)) {
+        return format!("{}, {}", tr(p.kind), count(shapes, "1 task", "{} tasks"));
+    }
     let shapes = count(shapes, "1 shape", "{} shapes");
     format!("{}, {shapes}, {}", tr(p.kind), count(links, "1 connector", "{} connectors"))
 }
@@ -72,7 +80,7 @@ fn read(ctx: &Context, s: &str, look: &Style) -> Outcome {
         }
         Some(Err(e)) => Outcome::Bad(e),
         None => {
-            Outcome::Bad(tr("Start with flowchart, sequenceDiagram, classDiagram, stateDiagram, erDiagram, mindmap, or CREATE TABLE.").into())
+            Outcome::Bad(tr("Start with flowchart, sequenceDiagram, classDiagram, stateDiagram, erDiagram, gantt, mindmap, or CREATE TABLE.").into())
         }
     }
 }

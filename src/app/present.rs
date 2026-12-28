@@ -1,10 +1,11 @@
 //! Mode presentasi: tiap halaman tampil selayar penuh.
-use super::App;
-use crate::domain::{Id, Page, reveal};
+use super::canvas::link_name;
+use super::{App, open_web};
+use crate::domain::{Goto, Id, Page, reveal};
 use crate::lang::tr;
 use crate::render::paint::paint;
 use crate::render::{Scene, View};
-use egui::{Align2, Color32, Context, CursorIcon, FontId, Key, Pos2, Sense, Ui, ViewportCommand};
+use egui::{Align2, Color32, Context, CursorIcon, FontId, Key, Pos2, Rect, Sense, Ui, ViewportCommand};
 use std::collections::HashMap;
 
 pub struct Show {
@@ -22,6 +23,8 @@ pub struct Show {
     laser: bool,
     /// Jejak laser: posisi dan waktunya.
     trail: Vec<(Pos2, f64)>,
+    /// Tempat tautan di layar, dari gambar terakhir.
+    links: Vec<(Rect, Goto)>,
     /// Kembalikan ke keadaan semula setelah selesai.
     was_fullscreen: bool,
     /// Kapan mouse terakhir gerak.
@@ -140,6 +143,7 @@ impl App {
             since: moved,
             laser: false,
             trail: vec![],
+            links: vec![],
             was_fullscreen,
             moved,
         };
@@ -164,7 +168,26 @@ impl App {
         let area = ui.max_rect();
         let click = ui.interact(area, ui.scope_id().with("show"), Sense::click());
         let now = ctx.input(|i| i.time);
-        let next = step(&ctx).or(click.clicked().then_some(Step::Go(1)));
+        let under = |p: Pos2| show.links.iter().rev().find(|l| l.0.contains(p)).map(|l| l.1.clone());
+        let link = ctx.input(|i| i.pointer.latest_pos()).and_then(under);
+        if let Some(l) = &link {
+            click.clone().on_hover_text_at_pointer(link_name(l, &self.editor.doc.pages));
+        }
+        let mut next = step(&ctx);
+        if click.clicked() {
+            match &link {
+                Some(Goto::Web(url)) => open_web(&ctx, url),
+                // Halaman kosong nggak ikut ditampilkan, jadi nggak ada yang bisa dituju.
+                Some(Goto::Page(n)) => {
+                    if let Some(at) = show.pages.iter().position(|p| p == n) {
+                        show.turn(at, false, &self.editor.doc.pages);
+                        show.since = now - FADE;
+                    }
+                }
+                None => next = next.or(Some(Step::Go(1))),
+            }
+        }
+        let count = self.editor.doc.pages.len();
         match next {
             Some(Step::Stop) => return self.stop_show(&ctx),
             Some(ref s) => {
@@ -192,13 +215,17 @@ impl App {
             soft.multiply_opacity(fresh);
             let order: HashMap<Id, usize> =
                 show.steps.iter().enumerate().flat_map(|(i, s)| s.iter().map(move |id| (*id, i))).collect();
+            show.links.clear();
             for c in page.elements.iter().filter_map(|e| show.scene.get(e.id)) {
                 let painter = match order.get(&c.elem.id).map_or(0, |i| i + 1) {
                     i if i > show.shown => continue,
                     i if i == show.shown => &soft,
                     _ => ui.painter(),
                 };
-                paint(painter, c, view, t.dark, t.paper, false, &self.textures);
+                if let Some(l) = c.elem.link.as_ref().filter(|l| l.usable(count)) {
+                    show.links.push((view.rect(c.bounds), l.clone()));
+                }
+                paint(painter, c, view, t.dark, t.paper, None, &self.textures);
             }
             if fresh < 1.0 {
                 ctx.request_repaint();
@@ -220,7 +247,9 @@ impl App {
         if show.laser {
             show.draw_laser(ui, now);
         }
-        if show.laser || rest <= 0.0 {
+        if link.is_some() && !show.laser {
+            ctx.set_cursor_icon(CursorIcon::PointingHand);
+        } else if show.laser || rest <= 0.0 {
             ctx.set_cursor_icon(CursorIcon::None);
         }
     }

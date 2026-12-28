@@ -69,7 +69,7 @@ impl Editor {
                 from.unwrap_or(e).geo().map_or((0, 0), |g| (g.rect.min.y as i32, g.rect.min.x as i32))
             };
             let mut found: Vec<&Element> =
-                p.elements.iter().filter(|e| e.text.to_lowercase().contains(&text)).collect();
+                p.elements.iter().filter(|e| e.texts().any(|t| t.to_lowercase().contains(&text))).collect();
             found.sort_by_key(|e| top(e));
             hits.extend(found.iter().map(|e| (page, e.id)));
         }
@@ -87,16 +87,42 @@ impl Editor {
         if self.snap { pos2((p.x / GRID).round() * GRID, (p.y / GRID).round() * GRID) } else { p }
     }
 
+    /// Swimlane terdalam di titik `p`.
+    pub fn pool_at(&self, p: Pos2) -> Option<Id> {
+        let pools = self.elems().iter().filter(|e| e.is_pool()).filter_map(|e| Some((e.id, e.shape()?.1)));
+        let here = pools.filter(|x| x.1.contains(p));
+        here.min_by(|a, b| a.1.area().total_cmp(&b.1.area())).map(|x| x.0)
+    }
+
+    /// Yang terkunci tembus, supaya latar nggak ikut keambil.
     pub fn hit(&self, p: Pos2) -> Option<Id> {
+        self.hit_among(p, false)
+    }
+
+    /// Yang terkunci di titik `p`.
+    pub fn locked_at(&self, p: Pos2) -> Option<Id> {
+        self.hit_among(p, true)
+    }
+
+    fn hit_among(&self, p: Pos2, locked: bool) -> Option<Id> {
         let tol = 7.0 / self.view().zoom;
         let mut fallback: Option<(f32, Id)> = None;
-        for e in self.elems().iter().rev() {
+        for e in self.elems().iter().rev().filter(|e| e.locked == locked) {
             let Some(c) = self.scene.get(e.id) else { continue };
             if !c.bounds.expand(tol + e.style.width).contains(p) {
                 continue;
             }
+            if e.is_pool() {
+                if e.pool_grip(p, tol) {
+                    return Some(e.id);
+                }
+                continue;
+            }
             let geo = e.geo();
             if c.label.is_positive() && c.label.contains(geo.map_or(p, |g| g.local(p))) {
+                return Some(e.id);
+            }
+            if c.ends.iter().any(|r| r.contains(p)) {
                 return Some(e.id);
             }
             match geo {

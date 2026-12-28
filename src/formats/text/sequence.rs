@@ -194,7 +194,7 @@ impl Sequence {
             let rect = Rect::from_min_size(pos2(columns[i] - w / 2.0, 0.0), vec2(w, height));
             let style = Style { font_size: FONT, fill: Some([210, 222, 255]), ..d.style.clone() };
             let kind = Kind::Shape { shape: ShapeKind::Lifeline, rect, wrap: false };
-            element(i as Id + 1, style, &p.1, kind)
+            Element::new(i as Id + 1, style, &p.1, kind)
         });
         let lines: Vec<Element> = lines.collect();
         d.back.into_iter().chain(lines).chain(d.front).collect()
@@ -231,23 +231,6 @@ impl Sequence {
     }
 }
 
-fn element(id: Id, style: Style, text: &str, kind: Kind) -> Element {
-    Element {
-        id,
-        seed: id.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 12,
-        group: None,
-        style,
-        text: text.into(),
-        angle: 0.0,
-        image: None,
-        step: None,
-        stack: None,
-        brand: None,
-        sim: None,
-        kind,
-    }
-}
-
 struct Drawing {
     style: Style,
     next: Id,
@@ -270,7 +253,7 @@ impl Drawing {
 
     fn shape(&mut self, shape: ShapeKind, rect: Rect, text: &str, fill: Option<Rgb>, font_size: f32) {
         let style = Style { fill, font_size, ..self.style.clone() };
-        let e = element(self.id(), style, text, Kind::Shape { shape, rect, wrap: false });
+        let e = Element::new(self.id(), style, text, Kind::Shape { shape, rect, wrap: false });
         self.front.push(e);
     }
 
@@ -284,10 +267,9 @@ impl Drawing {
         };
         let route = if loops { Route::Elbow } else { Route::Straight };
         let last = if loops { tick + 3 } else { tick };
-        let c =
-            Connector { a: end(m.from, tick, Head::None), b: end(m.to, last, m.head), route, via: vec![] };
+        let c = Connector::new(end(m.from, tick, Head::None), end(m.to, last, m.head), route);
         let style = Style { font_size: LABEL_FONT, dash: m.dash, ..self.style.clone() };
-        let e = element(self.id(), style, &m.text, Kind::Connector(c));
+        let e = Element::new(self.id(), style, &m.text, Kind::Connector(c));
         self.front.push(e);
         if loops { 80.0 } else { 50.0 }
     }
@@ -305,7 +287,8 @@ impl Drawing {
             ..self.style.clone()
         };
         let rect = Rect::from_min_size(at, vec2(width, TAB));
-        let e = element(self.id(), style, text, Kind::Shape { shape: ShapeKind::Rect, rect, wrap: false });
+        let e =
+            Element::new(self.id(), style, text, Kind::Shape { shape: ShapeKind::Rect, rect, wrap: false });
         self.front.push(e);
     }
 
@@ -313,16 +296,16 @@ impl Drawing {
         let gray = Style { stroke: [134, 142, 150], ..self.style.clone() };
         // Kotak dalam selesai duluan, jadi yang luar diselipkan di belakangnya.
         let kind = Kind::Shape { shape: ShapeKind::Rect, rect: r, wrap: false };
-        let e = element(self.id(), gray.clone(), "", kind);
+        let e = Element::new(self.id(), gray.clone(), "", kind);
         self.back.insert(0, e);
         if !title.is_empty() {
             self.tab(r.min, title, tab_width(title));
         }
         for (y, title) in splits {
             let end = |x: f32| End { pos: pos2(x, *y), bind: None, head: Head::None };
-            let c = Connector { a: end(r.min.x), b: end(r.max.x), route: Route::Straight, via: vec![] };
+            let c = Connector::new(end(r.min.x), end(r.max.x), Route::Straight);
             let style = Style { dash: Dash::Dashed, ..gray.clone() };
-            let e = element(self.id(), style, "", Kind::Connector(c));
+            let e = Element::new(self.id(), style, "", Kind::Connector(c));
             self.back.push(e);
             self.tab(pos2(r.min.x, *y), title, tab_width(title));
         }

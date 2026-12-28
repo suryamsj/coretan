@@ -13,12 +13,13 @@ mod tidy;
 mod viewport;
 
 pub use connect::SIDES;
-pub use labels::Editing;
+pub use labels::{Editing, Part};
 pub use viewport::GRID;
 
 use crate::domain::images::{self, Blob};
 use crate::domain::sim::Role;
 use crate::domain::*;
+use crate::lang::{Lang, current, tr, trf};
 use crate::render::{Scene, View};
 pub use arrange::Edit;
 use egui::{Pos2, Rect, Vec2, vec2};
@@ -141,32 +142,36 @@ impl Editor {
         if matches!(kind, Kind::Connector(_)) {
             style.font_size = style.font_size.min(16.0);
         }
-        // JSON aman untuk integer sampai 2^53.
-        let seed = (nanos ^ id.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 12;
-        self.elems_mut().push(Element {
-            id,
-            seed,
-            group: None,
-            style,
-            text: String::new(),
-            angle: 0.0,
-            image: None,
-            step: None,
-            stack: None,
-            brand: None,
-            sim: None,
-            kind,
-        });
+        let seed = seed_of(nanos ^ id);
+        self.elems_mut().push(Element { seed, ..Element::new(id, style, "", kind) });
         id
     }
 
     pub fn add_shape(&mut self, shape: ShapeKind, rect: Rect) -> Id {
-        self.add(Kind::Shape { shape, rect, wrap: false })
+        let id = self.add(Kind::Shape { shape, rect, wrap: false });
+        if shape == ShapeKind::Pool {
+            let names = [1, 2, 3].map(|n| trf("Lane {}", &[&n]));
+            let lanes = new_lanes(true, &names.each_ref().map(String::as_str));
+            if let Some(e) = self.get_mut(id) {
+                e.lanes = Some(lanes);
+                e.style.font_size = e.style.font_size.min(16.0);
+            }
+            // Yang sudah ada di tempat itu langsung jadi isinya.
+            self.elems_mut().rotate_right(1);
+        }
+        if shape == ShapeKind::Gantt
+            && let Some(e) = self.get_mut(id)
+        {
+            let names = [tr("Plan"), tr("Build"), tr("Launch")];
+            e.gantt = Some(Gantt::sample(names, current() == Lang::Indonesian));
+            e.style.font_size = e.style.font_size.min(16.0);
+        }
+        id
     }
 
     pub fn add_connector(&mut self, a: End, b: End) -> Id {
         let route = self.route;
-        self.add(Kind::Connector(Connector { a, b, route, via: vec![] }))
+        self.add(Kind::Connector(Connector::new(a, b, route)))
     }
 
     /// Taruh gambar dengan tengah di `at`, maksimal 420 unit per sisi.
@@ -191,12 +196,20 @@ impl Editor {
         self.selected().map(|e| self.box_of(e)).reduce(|a, b| a.union(b))
     }
 
-    /// Bingkai pegangan: ikut miring kalau yang dipilih cuma satu shape.
+    /// Bingkai pegangan: ikut miring kalau yang dipilih cuma satu shape. Yang terkunci nggak punya.
     pub fn frame(&self) -> Option<(Rect, f32)> {
+        if self.selected().any(|e| e.locked) {
+            return None;
+        }
         match self.single().and_then(Element::geo) {
             Some(g) => Some((g.rect, g.angle)),
             None => Some((self.selection_box()?, 0.0)),
         }
+    }
+
+    /// Pilihan tanpa yang terkunci.
+    pub fn movable(&self) -> Vec<Id> {
+        self.selected().filter(|e| !e.locked).map(|e| e.id).collect()
     }
 
     pub fn rotate_selection(&mut self, by: f32) {
@@ -218,7 +231,7 @@ impl Editor {
     }
 
     pub fn select_all(&mut self) {
-        self.selection = self.elems().iter().map(|e| e.id).collect();
+        self.selection = self.elems().iter().filter(|e| !e.locked).map(|e| e.id).collect();
         self.tool = Tool::Select;
     }
 
@@ -248,7 +261,6 @@ impl Editor {
     }
 
     pub fn delete_selection(&mut self) {
-        let ids = std::mem::take(&mut self.selection);
-        self.delete(&ids);
+        self.delete(&self.movable());
     }
 }

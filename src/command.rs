@@ -16,6 +16,8 @@ pub enum Command {
     ExportPngTransparent,
     ExportSvg,
     ExportPdf,
+    ExportDrawio,
+    ExportExcalidraw,
     Settings,
     Quit,
     Undo,
@@ -31,6 +33,8 @@ pub enum Command {
     Find,
     Group,
     Ungroup,
+    Locked,
+    UnlockAll,
     ToFront,
     Forward,
     Backward,
@@ -95,6 +99,9 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Do(ExportPng),
             Do(ExportPngTransparent),
             Do(ExportSvg),
+            Line,
+            Do(ExportDrawio),
+            Do(ExportExcalidraw),
         ],
     ),
     (
@@ -126,6 +133,9 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Line,
             Do(Group),
             Do(Ungroup),
+            Line,
+            Toggle(Locked),
+            Do(UnlockAll),
             Line,
             Do(AutoLayout),
             Do(RemoveAutoLayout),
@@ -183,6 +193,8 @@ impl Command {
             InsertImage => "Add image...",
             FromText => "Diagram from text...",
             ExportPdf => "Export as PDF...",
+            ExportDrawio => "Export to draw.io...",
+            ExportExcalidraw => "Export to Excalidraw...",
             ExportPng => "Export as PNG...",
             ExportPngTransparent => "Export as transparent PNG...",
             ExportSvg => "Export as SVG...",
@@ -215,6 +227,8 @@ impl Command {
             ZoomReset => "Actual size",
             FitPage => "Fit page",
             FitSelection => "Fit selection",
+            Locked => "Lock in place",
+            UnlockAll => "Unlock everything on this page",
             Snap => "Snap to grid",
             LeftSidebar => "Shapes sidebar",
             RightSidebar => "Style sidebar",
@@ -252,6 +266,7 @@ impl Command {
             Find => (false, Key::F),
             Group => (false, Key::G),
             Ungroup => (true, Key::G),
+            Locked => (true, Key::K),
             ToFront => (true, Key::CloseBracket),
             Forward => (false, Key::CloseBracket),
             Backward => (false, Key::OpenBracket),
@@ -271,7 +286,8 @@ impl Command {
             LeftSidebar => (false, Key::B),
             RightSidebar => (true, Key::B),
             RemoveAutoLayout | InsertImage | SaveTemplate | ExportPng | ExportPngTransparent | ExportSvg
-            | Delete | Snap | DarkMode | PresentSteps | LogosByName | English | Indonesian | Shortcuts => {
+            | ExportDrawio | ExportExcalidraw | Delete | UnlockAll | Snap | DarkMode | PresentSteps
+            | LogosByName | English | Indonesian | Shortcuts => {
                 return None;
             }
         };

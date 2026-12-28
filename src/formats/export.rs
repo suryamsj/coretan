@@ -2,7 +2,7 @@
 use super::image_file::data_url;
 use super::pdf;
 use crate::domain::images::Images;
-use crate::domain::{Element, Font, Rgb};
+use crate::domain::{Element, Font, Goto, Rgb, web_address};
 use crate::lang::tr;
 use crate::render::fonts::Fonts;
 use crate::render::scene::{Paint, Prim, Scene};
@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 pub struct Options {
     pub background: bool,
+    /// Daerah yang diambil; `None` = semuanya dengan sedikit tepi.
+    pub crop: Option<Rect>,
 }
 
 struct Face {
@@ -89,6 +91,7 @@ impl Exporter {
             .filter_map(|e| Some(scene.get(e.id)?.bounds.expand(e.style.width + 6.0)))
             .reduce(|a, b| a.union(b))?
             .expand(14.0);
+        let r = opt.crop.unwrap_or(r);
         let mut s = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{:.2} {:.2} {:.2} {:.2}\" width=\"{:.2}\" height=\"{:.2}\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n",
             r.min.x,
@@ -116,6 +119,13 @@ impl Exporter {
                 let (a, p) = (c.rot.0.to_degrees(), c.rot.1);
                 format!(" transform=\"rotate({a:.3} {:.2} {:.2})\"", p.x, p.y)
             };
+            let link = match &e.link {
+                Some(Goto::Web(url)) => web_address(url),
+                _ => None,
+            };
+            if let Some(url) = &link {
+                let _ = writeln!(s, "<a href=\"{}\" target=\"_blank\">", esc(url));
+            }
             let _ = writeln!(s, "<g opacity=\"{:.2}\">", e.style.opacity);
             for p in &c.prims {
                 let _ = match p {
@@ -153,7 +163,11 @@ impl Exporter {
                         d(pts, *closed),
                         hex(*color)
                     ),
-                    Prim::Text { line, x, baseline, center, size, font, color, .. } => {
+                    Prim::Text { line, x, baseline, center, size, font, color, up, .. } => {
+                        let turn = match up {
+                            Some(p) => format!(" transform=\"rotate(-90 {:.2} {:.2})\"", p.x, p.y),
+                            None => turn.clone(),
+                        };
                         let f = &self.faces[Font::ALL.iter().position(|k| k == font).unwrap_or(0)];
                         let generic = ["cursive", "sans-serif", "monospace"][*font as usize];
                         writeln!(
@@ -168,7 +182,7 @@ impl Exporter {
                     }
                 };
             }
-            s.push_str("</g>\n");
+            s.push_str(if link.is_some() { "</g>\n</a>\n" } else { "</g>\n" });
         }
         s.push_str("</svg>\n");
         Some((s, r))

@@ -6,6 +6,7 @@ pub mod html;
 pub mod image_file;
 pub mod mermaid;
 pub mod pdf;
+pub mod picture;
 pub mod text;
 mod values;
 

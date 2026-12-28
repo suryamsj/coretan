@@ -7,11 +7,22 @@ mod label_editor;
 mod paint;
 mod press;
 
+use crate::domain::{Goto, Page, web_address};
 use crate::editor::{Editor, Tool};
+use crate::lang::trf;
 use crate::render::Textures;
 use crate::ui::theme::Theme;
 use egui::{Key, Modifiers, Pos2, Rect, Sense, Ui, Vec2};
 use gestures::Drag;
+use handles::linked_at;
+
+/// Tujuannya selalu ditunjukkan dulu sebelum diklik.
+pub fn link_name(link: &Goto, pages: &[Page]) -> String {
+    match link {
+        Goto::Web(url) => web_address(url).unwrap_or_default(),
+        Goto::Page(n) => trf("Go to {}", &[&pages.get(*n).map_or("", |p| &p.name)]),
+    }
+}
 
 #[derive(Default)]
 pub struct Canvas {
@@ -19,6 +30,8 @@ pub struct Canvas {
     guides: Vec<[Pos2; 2]>,
     /// Alat yang lagi diseret dari palet.
     pub palette_drag: Option<Tool>,
+    /// Tautan yang barusan diklik.
+    pub opened: Option<Goto>,
 }
 
 /// Yang dibutuhkan untuk melukis di luar isi dokumen.
@@ -105,6 +118,10 @@ impl Canvas {
         }
         look.textures.prepare(&ctx, ed.elems(), &ed.doc.images);
         self.paint(ed, ui, hover, &look);
+        let link = hover.filter(|_| self.is_idle()).and_then(|p| linked_at(ed, p));
+        if let Some(link) = link {
+            resp.on_hover_text_at_pointer(link_name(&link, &ed.doc.pages));
+        }
         label_editor::show(ed, ui, look.theme.dark);
 
         if self.is_idle() && ed.editing.is_none() && !input.down && !ctx.egui_wants_keyboard_input() {

@@ -1,5 +1,6 @@
 //! Element jadi daftar primitif gambar. Dipakai bareng oleh kanvas dan export,
 //! jadi hasil export selalu sama persis dengan yang di layar.
+use super::gantt::gantt_prims;
 use super::rough::{Rng, hachure, stroke_path};
 use super::text::{layout, text_prims};
 use crate::domain::brand::Brand;
@@ -49,11 +50,13 @@ pub enum Prim {
         size: f32,
         font: Font,
         color: Rgb,
+        /// Dibaca dari bawah ke atas: diputar seperempat lingkaran berporos di titik ini.
+        up: Option<Pos2>,
     },
 }
 
 impl Prim {
-    fn fill(pts: Vec<Pos2>, paint: Paint) -> Self {
+    pub fn fill(pts: Vec<Pos2>, paint: Paint) -> Self {
         Prim::Fill { tris: geometry::triangulate(&pts), pts, paint }
     }
 }
@@ -83,9 +86,27 @@ fn head(out: &mut Vec<Prim>, st: &Style, kind: Head, tip: Pos2, dir: Vec2) {
             width: st.width,
             color: st.stroke,
         }),
-        Head::Many => {
+        // Notasi crow's foot: yang terdekat ke shape tanda terbanyaknya, di luarnya tanda tersedikitnya.
+        Head::One | Head::ZeroOne | Head::Many | Head::OneMany | Head::ZeroMany => {
             let t = tip + dir * 2.0;
-            for side in [0.55, -0.55] {
+            let foot = matches!(kind, Head::Many | Head::OneMany | Head::ZeroMany);
+            let bars: &[f32] = match kind {
+                Head::One => &[0.55, 0.95],
+                Head::ZeroOne => &[0.55],
+                Head::OneMany => &[1.4],
+                _ => &[],
+            };
+            for back in bars {
+                let pts = vec![at(*back, 0.5), at(*back, -0.5)];
+                out.push(Prim::Stroke { pts, closed: false, width: st.width, color: st.stroke });
+            }
+            if matches!(kind, Head::ZeroOne | Head::ZeroMany) {
+                let (c, r) = (at(if foot { 1.55 } else { 1.0 }, 0.0), s * 0.35);
+                let ring: Vec<Pos2> = (0..20).map(|i| c + Vec2::angled(i as f32 / 20.0 * TAU) * r).collect();
+                out.push(Prim::fill(ring.clone(), Paint::Paper));
+                out.push(Prim::Stroke { pts: ring, closed: true, width: st.width, color: st.stroke });
+            }
+            for side in [0.55, -0.55].into_iter().filter(|_| foot) {
                 let pts = vec![at(1.2, 0.0), t + n * (s * side)];
                 out.push(Prim::Stroke { pts, closed: false, width: st.width, color: st.stroke });
             }
@@ -101,10 +122,14 @@ pub struct Cached {
     sb: Target,
     /// Jalur konektor / coretan; kosong untuk shape.
     pub path: Vec<Pos2>,
+    /// Sudut-sudut jalur siku sebelum ditumpulkan.
+    pub corners: Vec<Pos2>,
     pub prims: Vec<Prim>,
     pub bounds: Rect,
     /// Dalam koordinat lokal (sebelum rotasi).
     pub label: Rect,
+    /// Tulisan di ujung awal dan akhir konektor.
+    pub ends: [Rect; 2],
     /// Sudut dan poros untuk `Prim::Text`; prim lain titiknya sudah diputar.
     pub rot: (f32, Pos2),
 }
@@ -113,7 +138,8 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
     let st = &e.style;
     let mut rng = Rng(e.seed);
     let mut out = vec![];
-    let (mut path, mut label) = (vec![], Rect::NOTHING);
+    let (mut path, mut corners) = (vec![], vec![]);
+    let (mut label, mut ends) = (Rect::NOTHING, [Rect::NOTHING; 2]);
     let mut bounds;
     match &e.kind {
         Kind::Shape { shape, rect, wrap } => {
@@ -122,13 +148,24 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
             if copies > 1 {
                 bounds = bounds.union(copies_behind(&mut out, e, *shape, *rect, copies));
             }
-            let paths = shape.strokes(*rect, title_height(st));
-            fill_shape(&mut out, &mut rng, st, &paths);
+            let mut paths = shape.strokes(*rect, title_height(st));
+            if e.is_pool() {
+                paths.truncate(1);
+                lane_heads(&mut out, &mut rng, e);
+            } else if !e.is_gantt() {
+                fill_shape(&mut out, &mut rng, st, &paths);
+            }
             if let Some(key) = &e.image {
                 out.push(Prim::Image { key: key.clone(), rect: *rect });
             }
+            if e.is_gantt() {
+                gantt_prims(ctx, &mut out, &mut rng, e);
+            }
             for p in &paths {
                 stroke_path(&mut out, &mut rng, st, p);
+            }
+            if e.is_pool() {
+                lane_prims(ctx, &mut out, &mut rng, e);
             }
             let (logo, area) = label_layout(ctx, e, &e.text).unwrap_or((None, *rect));
             if let (Some(rect), Some(brand)) = (logo, e.logo()) {
@@ -136,6 +173,8 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
             }
             if !e.text.is_empty() {
                 label = match shape {
+                    ShapeKind::Pool => e.pool_title().unwrap_or(Rect::NOTHING),
+                    ShapeKind::Gantt => e.gantt_title().unwrap_or(Rect::NOTHING),
                     _ if e.stack.is_some() => {
                         text_prims(ctx, &mut out, st, &e.text, area, Align2::LEFT_TOP, area.width())
                     }
@@ -168,7 +207,12 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
             stroke_path(&mut out, &mut rng, &clean, &Path { pts: smooth, closed: false, smooth: true });
         }
         Kind::Connector(c) => {
-            let (mut pts, smooth) = geometry::connector_path(c, sa, sb, walls);
+            let (mut pts, smooth) = if c.route == Route::Elbow {
+                corners = geometry::elbow_corners(c, sa, sb, walls);
+                (geometry::round_corners(&corners, geometry::CORNER), true)
+            } else {
+                geometry::connector_path(c, sa, sb, walls)
+            };
             for spot in [sb, sa] {
                 if let Some(spot) = spot.filter(|s| s.behind > 0) {
                     spot.stop_outside(&mut pts);
@@ -203,6 +247,11 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
                 out.push(Prim::fill(quad, Paint::Paper));
                 out.extend(t);
             }
+            for (i, text) in c.ends.iter().enumerate().filter(|t| !t.1.is_empty()) {
+                let area = end_label_area(ctx, e, &pts, i == 0, text);
+                ends[i] = text_prims(ctx, &mut out, st, text, area, Align2::CENTER_CENTER, END_WIDTH);
+                bounds = bounds.union(ends[i]);
+            }
             path = pts;
         }
     }
@@ -218,7 +267,65 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
         }
         bounds = geometry::rotated_aabb(bounds, rot.1, rot.0);
     }
-    Cached { elem: e.clone(), sa, sb, path, prims: out, bounds, label, rot }
+    Cached { elem: e.clone(), sa, sb, path, corners, prims: out, bounds, label, ends, rot }
+}
+
+/// Tulisan ujung dibungkus kalau lebih lebar dari ini.
+const END_WIDTH: f32 = 160.0;
+
+/// Tempat tulisan di ujung konektor: di samping garisnya, dekat shape yang ditempel.
+/// Garis mendatar ditulisi di atasnya, garis tegak di kanannya.
+pub fn end_label_area(ctx: &Context, e: &Element, path: &[Pos2], first: bool, text: &str) -> Rect {
+    let Some(c) = e.connector() else { return Rect::NOTHING };
+    let size = layout(ctx, &e.style, if text.is_empty() { " " } else { text }, END_WIDTH).size();
+    let mut pts = path.to_vec();
+    if !first {
+        pts.reverse();
+    }
+    let Some(tip) = pts.first().copied() else { return Rect::NOTHING };
+    let next = pts.iter().find(|p| p.distance(tip) > 6.0).copied().unwrap_or(tip + vec2(1.0, 0.0));
+    let dir = (next - tip).normalized();
+    let flat = dir.x.abs() >= dir.y.abs();
+    let mut side = dir.rot90();
+    if if flat { side.y > 0.0 } else { side.x < 0.0 } {
+        side = -side;
+    }
+    let reach = |d: Vec2| (d.x.abs() * size.x + d.y.abs() * size.y) / 2.0;
+    // Kepala panah lebih lebar dari garisnya.
+    let head = if first { c.a.head } else { c.b.head };
+    let off = if head == Head::None { 3.0 } else { 3.0 + (9.0 + e.style.width * 2.2) * 0.5 };
+    Rect::from_center_size(tip + dir * (8.0 + reach(dir)) + side * (off + reach(side)), size)
+}
+
+/// Warna isian swimlane cuma dipakai di bagian namanya, supaya isi lajurnya tetap terbaca.
+fn lane_heads(out: &mut Vec<Prim>, rng: &mut Rng, e: &Element) {
+    let heads = e.pool_title().into_iter().chain((0..e.lane_count()).filter_map(|i| e.lane_head(i)));
+    for r in heads {
+        let pts = vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+        fill_shape(out, rng, &e.style, &[Path::polygon(pts)]);
+    }
+}
+
+/// Garis antar lajur, judul, dan nama tiap lajurnya. Nama lajur mendatar ditulis dari bawah ke atas.
+fn lane_prims(ctx: &Context, out: &mut Vec<Prim>, rng: &mut Rng, e: &Element) {
+    let st = &e.style;
+    for line in e.lane_lines() {
+        stroke_path(out, rng, st, &Path::line(line.to_vec()));
+    }
+    let Some(lanes) = &e.lanes else { return };
+    let names = lanes.list.iter().enumerate().filter_map(|(i, l)| Some((l.name.as_str(), e.lane_head(i)?)));
+    for (text, r) in e.pool_title().map(|r| (e.text.as_str(), r)).into_iter().chain(names) {
+        let text = text.replace('\n', " ");
+        let long = if lanes.down { r.height() } else { r.width() };
+        let text = elided(ctx, st, text.trim(), long - 12.0);
+        let from = out.len();
+        text_prims(ctx, out, st, &text, r, Align2::CENTER_CENTER, f32::INFINITY);
+        for p in &mut out[from..] {
+            if let Prim::Text { up, .. } = p {
+                *up = lanes.down.then_some(r.center());
+            }
+        }
+    }
 }
 
 /// Fill ikut bentuk pertama (kepala, untuk Actor).
@@ -392,12 +499,12 @@ pub fn table_size(ctx: &Context, e: &Element) -> Vec2 {
     vec2(w.min(480.0), title_height(st) + body)
 }
 
-fn text_width(ctx: &Context, st: &Style, s: &str) -> f32 {
+pub fn text_width(ctx: &Context, st: &Style, s: &str) -> f32 {
     if s.is_empty() { 0.0 } else { layout(ctx, st, s, f32::INFINITY).size().x }
 }
 
 /// Potong supaya muat di `width`.
-fn elided<'a>(ctx: &Context, st: &Style, s: &'a str, width: f32) -> std::borrow::Cow<'a, str> {
+pub fn elided<'a>(ctx: &Context, st: &Style, s: &'a str, width: f32) -> std::borrow::Cow<'a, str> {
     if text_width(ctx, st, s) <= width {
         return s.into();
     }
@@ -419,7 +526,7 @@ struct Wall {
 fn walls(elems: &[Element]) -> Vec<Wall> {
     let shapes: Vec<Wall> = elems
         .iter()
-        .filter(|e| !e.is_text() && !e.is_lifeline())
+        .filter(|e| !e.is_text() && !e.is_lifeline() && !e.is_pool())
         .filter_map(|e| Some(Wall { id: e.id, rect: e.geo()?.body() }))
         .collect();
     let bound: HashSet<Id> = elems
@@ -460,6 +567,10 @@ pub struct Scene {
 }
 
 impl Scene {
+    pub fn take(&mut self, id: Id) -> Option<Cached> {
+        self.map.remove(&id)
+    }
+
     pub fn get(&self, id: Id) -> Option<&Cached> {
         self.map.get(&id)
     }

@@ -1,20 +1,27 @@
 //! Tes lewat aplikasi utuh tanpa jendela, plus alat bantunya.
 mod architecture;
 mod canvas;
+mod compare;
 mod diagrams;
+mod ends;
 mod files;
 mod find;
+mod gantt;
 mod geometry;
 mod import;
 mod interface;
+mod lanes;
 mod language;
 mod layout;
+mod lock_link;
 mod present;
 mod routing;
+mod save_as;
 mod screenshots;
 mod simulation;
 mod stacks;
 mod tables;
+mod tabs;
 
 pub use crate::app::{App, Pending, Prefs};
 pub use crate::domain::*;
@@ -103,20 +110,7 @@ pub fn demo() -> Doc {
         n += 1;
         let mut style = Style::default();
         f(&mut style);
-        v.push(Element {
-            id: n,
-            seed: n * 7919,
-            group: None,
-            style,
-            text: text.into(),
-            angle: 0.0,
-            image: None,
-            step: None,
-            stack: None,
-            brand: None,
-            sim: None,
-            kind,
-        });
+        v.push(Element { seed: n * 7919, ..Element::new(n, style, text, kind) });
         n
     };
     let s = |shape, x: f32, y: f32, w: f32, h: f32| Kind::Shape {
@@ -163,7 +157,7 @@ pub fn demo() -> Doc {
     });
     add(s(ShapeKind::Text, 160., 60., 10., 10.), "Checkout flow", &|s| s.font_size = 32.0);
     let mut c = |a, b, route, heads: (Head, Head), text: &str, f: &dyn Fn(&mut Style)| {
-        let k = Connector { a: bound(a, None, heads.0), b: bound(b, None, heads.1), route, via: vec![] };
+        let k = Connector::new(bound(a, None, heads.0), bound(b, None, heads.1), route);
         add(Kind::Connector(k), text, &|s| {
             s.font_size = 16.0;
             f(s)

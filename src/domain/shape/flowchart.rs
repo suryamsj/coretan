@@ -8,6 +8,14 @@ fn slant(a: &Area) -> f32 {
     (a.h * 0.35).min(a.w * 0.3)
 }
 
+/// Swimlane. Lajur yang sebenarnya digambar dari `Lanes`; ini cuma untuk palet.
+pub fn pool(a: &Area) -> Figure {
+    Figure::new(Path::polygon(a.corners()), a.label())
+        .with(a.line(&[(0.2, 0.0), (0.2, 1.0)]))
+        .with(a.line(&[(0.0, 0.33), (1.0, 0.33)]))
+        .with(a.line(&[(0.0, 0.67), (1.0, 0.67)]))
+}
+
 pub fn decision(a: &Area) -> Figure {
     let pts = a.points(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)]);
     Figure::new(Path::polygon(pts), a.inset(a.w * 0.2, a.h * 0.2, a.h * 0.2))

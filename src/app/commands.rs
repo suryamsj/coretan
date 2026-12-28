@@ -54,15 +54,17 @@ impl App {
             Command::TidyDown | Command::TidyAcross => ed.elems().iter().any(|e| e.connector().is_some()),
             Command::Simulate => self.can_simulate(),
             Command::LogosByName => !ed.elems().is_empty(),
+            Command::Locked => selected,
+            Command::UnlockAll => ed.elems().iter().any(|e| e.locked),
+            Command::Delete => !ed.movable().is_empty(),
             Command::SaveTemplate => self.library.is_some() && !ed.elems().is_empty(),
             Command::CopyImage | Command::CopyMermaid => !ed.elems().is_empty(),
-            Command::ExportPdf | Command::Present | Command::PresentSteps => {
+            Command::ExportPdf | Command::ExportDrawio | Command::Present | Command::PresentSteps => {
                 ed.doc.pages.iter().any(|p| !p.elements.is_empty())
             }
             Command::Cut
             | Command::Copy
             | Command::Duplicate
-            | Command::Delete
             | Command::Group
             | Command::Ungroup
             | Command::ToFront
@@ -70,10 +72,14 @@ impl App {
             | Command::Backward
             | Command::ToBack
             | Command::FitSelection => selected,
-            Command::ExportPng | Command::ExportPngTransparent | Command::ExportSvg => !ed.elems().is_empty(),
+            Command::ExportPng
+            | Command::ExportPngTransparent
+            | Command::ExportSvg
+            | Command::ExportExcalidraw => !ed.elems().is_empty(),
             _ => true,
         };
         let checked = match c {
+            Command::Locked => selected && ed.selected().all(|e| e.locked),
             Command::LeftSidebar => self.prefs.left,
             Command::RightSidebar => self.prefs.right,
             Command::DarkMode => self.prefs.dark,
@@ -119,6 +125,11 @@ impl App {
             Command::Duplicate => ed.duplicate(),
             Command::Delete => ed.delete_selection(),
             Command::SelectAll => ed.select_all(),
+            Command::Locked => {
+                let all = ed.selected().all(|e| e.locked);
+                ed.set_locked(!all);
+            }
+            Command::UnlockAll => ed.unlock_all(),
             Command::Group => ed.group(true),
             Command::Ungroup => ed.group(false),
             Command::ToFront => ed.reorder(2),
@@ -145,6 +156,8 @@ impl App {
             Command::CopyImage => self.copy_image(ctx),
             Command::CopyMermaid => self.copy_mermaid(ctx),
             Command::ExportPdf => self.export_pdf(ctx),
+            Command::ExportDrawio => self.export_drawio(ctx),
+            Command::ExportExcalidraw => self.export_excalidraw(ctx),
             Command::Present => self.start_show(ctx, false),
             Command::PresentSteps => self.start_show(ctx, true),
             Command::Simulate => self.toggle_simulation(),

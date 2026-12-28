@@ -50,7 +50,9 @@ fn screenshot_rotation() {
 #[test]
 fn screenshot_every_shape() {
     let mut h = harness(Doc::default());
-    let shapes = ShapeKind::ALL.iter().filter(|k| k.category().is_some());
+    // Yang selebar halaman punya gambarnya sendiri.
+    let wide = |k: &ShapeKind| matches!(k, ShapeKind::Pool | ShapeKind::Gantt);
+    let shapes = ShapeKind::ALL.iter().filter(|k| k.category().is_some() && !wide(k));
     for (i, k) in shapes.enumerate() {
         let cell = pos2((i % 10) as f32 * 220.0, (i / 10) as f32 * 200.0);
         let id = h.state_mut().editor.add_shape(*k, Rect::from_center_size(cell, k.default_size()));

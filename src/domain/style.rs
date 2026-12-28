@@ -10,7 +10,8 @@ labeled_enum!(Font { Hand => "Hand", Sans => "Sans", Mono => "Mono" });
 labeled_enum!(Route { Straight => "Straight", Elbow => "Elbow", Curved => "Curved" });
 labeled_enum!(Head {
     None => "None", Arrow => "Arrow", Triangle => "Triangle", Hollow => "Hollow triangle",
-    Diamond => "Diamond", OpenDiamond => "Hollow diamond", Dot => "Dot", Many => "Crow's foot",
+    Diamond => "Diamond", OpenDiamond => "Hollow diamond", Dot => "Dot", One => "Exactly one",
+    ZeroOne => "Zero or one", OneMany => "One or more", ZeroMany => "Zero or more", Many => "Crow's foot",
 });
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]

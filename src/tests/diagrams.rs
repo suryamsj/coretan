@@ -8,7 +8,7 @@ fn ok(s: &str) -> Diagram {
     match text::read(s) {
         Some(Ok(p)) => match p.body {
             Body::Graph(d) => d,
-            Body::Sequence(_) => panic!("ini sequence diagram"),
+            _ => panic!("bukan diagram biasa"),
         },
         Some(Err(e)) => panic!("{e}\n{s}"),
         None => panic!("nggak dikenali: {s}"),
@@ -97,8 +97,8 @@ fn states_er_and_mindmap() {
         "erDiagram\nCUSTOMER ||--o{ ORDER : places\nCUSTOMER {\nstring name PK \"the name\"\nint age\n}\nORDER }|..|| ITEM : has",
     );
     assert_eq!(d.nodes[0].text, "CUSTOMER\nname: string PK\nage: int");
-    assert_eq!(d.links[0].heads, (Head::None, Head::Many));
-    assert_eq!(d.links[1].heads.0, Head::Many);
+    assert_eq!(d.links[0].heads, (Head::One, Head::ZeroMany));
+    assert_eq!(d.links[1].heads, (Head::OneMany, Head::One));
     let d = ok("mindmap\n  root((Akar))\n    A\n      A1\n    B\n");
     assert_eq!(texts(&d), ["Akar", "A", "A1", "B"]);
     assert_eq!(pairs(&d)[1], (Spot::Node(1), Spot::Node(2)));
@@ -126,7 +126,7 @@ fn sql_tables_keys_and_relations() {
 #[test]
 fn errors_name_the_line_and_plain_text_is_left_alone() {
     assert!(err("flowchart TD\nA --> B\nA --> [").contains("Line 3"));
-    assert!(err("gantt\ntitle A").contains("gantt"));
+    assert!(err("journey\ntitle A").contains("journey"));
     assert!(err("sequenceDiagram\nA->>B: hi\napa ini").contains("Line 3"));
     assert!(err("classDiagram\nA <|-- B\nclass").contains("Line 3"));
     assert!(err("mindmap\n a\n b").contains("one root"));
@@ -353,7 +353,7 @@ fn class_diagram_members_and_relations() {
     let links: Vec<&Element> = v.iter().filter(|e| e.connector().is_some()).collect();
     let heads: Vec<Head> = links.iter().map(|e| e.connector().unwrap().a.head).collect();
     assert_eq!(heads, [Head::Hollow, Head::Hollow, Head::OpenDiamond, Head::Diamond]);
-    assert_eq!(links[2].text, "1 : *");
+    assert_eq!(links[2].connector().unwrap().ends, ["1", "*"]);
 }
 
 /// Ditulis jadi Mermaid lalu dibaca lagi, isinya harus sama.

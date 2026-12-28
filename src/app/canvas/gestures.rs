@@ -29,6 +29,23 @@ pub enum Drag {
         insert: bool,
         start: Pos2,
     },
+    /// Geser batas lajur swimlane `id` setelah lajur `ix`.
+    Lane {
+        id: Id,
+        ix: usize,
+        start: Pos2,
+        orig: Vec<Element>,
+    },
+    /// Geser batang pekerjaan `ix` di Gantt chart; `edge` = tarik ujungnya, jadi lamanya yang berubah.
+    Task {
+        id: Id,
+        ix: usize,
+        edge: bool,
+        start: Pos2,
+        /// Lebar satu hari waktu mulai digeser; skalanya bisa berubah di tengah jalan.
+        day: f32,
+        orig: Gantt,
+    },
     Marquee {
         start: Pos2,
         base: Vec<Id>,
@@ -70,7 +87,7 @@ pub struct Move {
 impl Move {
     pub fn new(ed: &Editor, start: Pos2, clicked: Id) -> Self {
         // Konektor yang dua-duanya nempel ke shape yang digeser ikut geser titik beloknya.
-        let sel = &ed.page_ref().with_contents(&ed.selection);
+        let sel = &ed.page_ref().with_contents(&ed.movable());
         let follows =
             |c: &Connector| [c.a, c.b].iter().all(|end| end.bind.is_some_and(|b| sel.contains(&b.id)));
         let moving = |e: &&Element| sel.contains(&e.id) || e.connector().is_some_and(follows);
@@ -147,6 +164,11 @@ impl Resize {
                 }
                 _ => e.scale(self.bounds, to),
             }
+            if let Some(l) = &mut e.lanes {
+                // Tepi yang ditarik mengubah lajur di sebelahnya; lajur lain diam.
+                let by = if l.down { self.bounds.min.y - to.min.y } else { self.bounds.min.x - to.min.x };
+                l.list[0].size = (l.list[0].size + by).max(LANE_MIN);
+            }
             if let Some(s) = &mut e.stack {
                 s.fixed = (s.fixed.0 || h.x != 0.0, s.fixed.1 || h.y != 0.0);
             }
@@ -216,8 +238,11 @@ impl Canvas {
             Drag::Marquee { start, base } => {
                 let area = Rect::from_two_pos(*start, p);
                 let inside = |e: &&Element| ed.scene.get(e.id).is_some_and(|c| area.contains_rect(c.bounds));
-                let ids: Vec<Id> =
-                    base.iter().copied().chain(ed.elems().iter().filter(inside).map(|e| e.id)).collect();
+                let ids: Vec<Id> = base
+                    .iter()
+                    .copied()
+                    .chain(ed.elems().iter().filter(|e| !e.locked).filter(inside).map(|e| e.id))
+                    .collect();
                 ed.selection = ed.with_groups(&ids);
             }
             Drag::End { id, first, .. } => {
@@ -232,6 +257,29 @@ impl Canvas {
                         c.via.insert(*ix, q);
                     } else if let Some(x) = c.via.get_mut(*ix) {
                         *x = q;
+                    }
+                }
+            }
+            Drag::Lane { id, ix, start, orig } => {
+                let old = orig.iter().find(|e| e.id == *id).and_then(|e| e.lanes.as_ref());
+                let size = old.map(|l| l.list[*ix].size + if l.down { p.y - start.y } else { p.x - start.x });
+                apply(ed, orig, |_| ());
+                if let Some(size) = size {
+                    let size = if ed.snap { (size / GRID).round() * GRID } else { size };
+                    ed.page_mut().size_lane(*id, *ix, size);
+                }
+            }
+            Drag::Task { id, ix, edge, start, day, orig } => {
+                let by = ((p.x - start.x) / *day).round() as i32;
+                if let Some(g) = ed.page_mut().gantt_mut(*id) {
+                    *g = orig.clone();
+                    let t = &mut g.tasks[*ix];
+                    if *edge {
+                        t.days = t.days.saturating_add_signed(by).clamp(1, MAX_DAYS);
+                    } else if by != 0 {
+                        // Digeser sendiri berarti nggak lagi menunggu yang lain.
+                        t.start = t.start.plus(by);
+                        t.after = None;
                     }
                 }
             }
@@ -323,6 +371,12 @@ impl Canvas {
             Drag::Move(Move { moved: false, clicked, .. }) if !m.shift && !m.alt => {
                 ed.selection = ed.with_groups(&[clicked]);
             }
+            // Bagian dalam swimlane tembus untuk ditarik, tapi diklik biasa tetap memilihnya.
+            Drag::Marquee { start, .. } if ed.view().to_screen(start).distance(screen) < 4.0 && !m.shift => {
+                // Yang terkunci juga cuma kepilih lewat klik, supaya bisa dibuka lagi.
+                let under = ed.pool_at(start).or_else(|| ed.locked_at(start));
+                ed.selection = ed.with_groups(&under.into_iter().collect::<Vec<_>>());
+            }
             Drag::Quick { from, side, start } if start.distance(screen) <= 5.0 => ed.quick_clone(from, side),
             _ => {}
         }
@@ -342,6 +396,14 @@ fn stretch_new(ed: &mut Editor, id: Id, start: Pos2, p: Pos2, square: bool) {
     if let Some(Kind::Shape { rect, .. }) = ed.get_mut(id).map(|e| &mut e.kind) {
         *rect = Rect::from_two_pos(start, q);
     }
+    even_lanes(ed, id);
+}
+
+/// Selama digambar, lajurnya selalu dibagi rata.
+fn even_lanes(ed: &mut Editor, id: Id) {
+    if let Some(l) = ed.get_mut(id).and_then(|e| e.lanes.as_mut()) {
+        l.list.iter_mut().for_each(|l| l.size = 0.0);
+    }
 }
 
 /// Klik tanpa ditarik = shape ukuran bawaan di titik itu.
@@ -358,6 +420,7 @@ fn finish_new(ed: &mut Editor, id: Id, start: Pos2) {
     if let Some(Kind::Shape { rect, .. }) = ed.get_mut(id).map(|e| &mut e.kind) {
         *rect = new;
     }
+    even_lanes(ed, id);
     ed.drop_into_stack(id);
 }
 

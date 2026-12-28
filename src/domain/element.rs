@@ -1,6 +1,9 @@
 //! Elemen di kanvas: shape, konektor, dan coretan bebas.
+use super::Goto;
 use super::brand::Brand;
+use super::gantt::Gantt;
 use super::geometry::Geo;
+use super::lanes::Lanes;
 use super::shape::ShapeKind;
 use super::sim::Sim;
 use super::stack::Stack;
@@ -79,6 +82,22 @@ pub struct Connector {
     pub route: Route,
     #[serde(default)]
     pub via: Vec<Pos2>,
+    /// Tulisan kecil di dekat ujung awal dan akhirnya, misalnya "1" dan "0..*".
+    #[serde(default, skip_serializing_if = "no_text")]
+    pub ends: [String; 2],
+}
+
+fn no_text(ends: &[String; 2]) -> bool {
+    ends.iter().all(String::is_empty)
+}
+
+impl Connector {
+    pub fn new(a: End, b: End, route: Route) -> Self {
+        Self { a, b, route, via: vec![], ends: Default::default() }
+    }
+    pub fn via(self, via: Vec<Pos2>) -> Self {
+        Self { via, ..self }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -123,13 +142,30 @@ pub struct Element {
     /// Auto layout untuk isi kotak ini.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack: Option<Stack>,
+    /// Lajur-lajurnya, untuk `ShapeKind::Pool`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lanes: Option<Lanes>,
+    /// Daftar pekerjaannya, untuk `ShapeKind::Gantt`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gantt: Option<Gantt>,
     /// Logo teknologi, id-nya di katalog `brand`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brand: Option<String>,
     /// Cara kerjanya saat disimulasikan. `None` = ditebak.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sim: Option<Sim>,
+    /// Nggak bisa diklik, digeser, atau dihapus di kanvas sampai dibuka lagi.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
+    /// Yang dibuka kalau lambang tautannya diklik.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Goto>,
     pub kind: Kind,
+}
+
+/// Acakan garis bawaan untuk sebuah id. JSON aman untuk integer sampai 2^53.
+pub fn seed_of(id: Id) -> u64 {
+    id.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 12
 }
 
 fn is_zero(v: &f32) -> bool {
@@ -137,6 +173,38 @@ fn is_zero(v: &f32) -> bool {
 }
 
 impl Element {
+    pub fn new(id: Id, style: Style, text: impl Into<String>, kind: Kind) -> Self {
+        Self {
+            id,
+            seed: seed_of(id),
+            group: None,
+            style,
+            text: text.into(),
+            angle: 0.0,
+            image: None,
+            step: None,
+            stack: None,
+            lanes: None,
+            gantt: None,
+            brand: None,
+            sim: None,
+            locked: false,
+            link: None,
+            kind,
+        }
+    }
+    /// Semua tulisannya, termasuk yang di ujung konektor.
+    pub fn texts(&self) -> impl Iterator<Item = &str> {
+        let ends = self.connector().map(|c| c.ends.iter()).into_iter().flatten();
+        let lanes = self.lanes.iter().flat_map(|l| l.list.iter().map(|l| &l.name));
+        let tasks = self.gantt.iter().flat_map(|g| g.tasks.iter().map(|t| &t.name));
+        std::iter::once(&self.text)
+            .chain(ends)
+            .chain(lanes)
+            .chain(tasks)
+            .map(String::as_str)
+            .filter(|t| !t.is_empty())
+    }
     pub fn logo(&self) -> Option<&'static Brand> {
         Brand::find(self.brand.as_deref()?)
     }
@@ -146,7 +214,14 @@ impl Element {
     }
     /// Boleh diberi logo: semua shape yang punya label.
     pub fn takes_logo(&self) -> bool {
-        self.shape().is_some_and(|s| !matches!(s.0, ShapeKind::Text | ShapeKind::Image | ShapeKind::Lifeline))
+        self.shape().is_some_and(|s| {
+            use ShapeKind::*;
+            !matches!(s.0, Text | Image | Lifeline | Pool | Gantt)
+        })
+    }
+    /// Selalu tegak, nggak bisa diputar.
+    pub fn upright(&self) -> bool {
+        self.stack.is_some() || self.is_pool() || self.is_gantt()
     }
     pub fn shape(&self) -> Option<(ShapeKind, Rect)> {
         match &self.kind {

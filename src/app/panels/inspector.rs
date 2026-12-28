@@ -1,18 +1,18 @@
 //! Sidebar kanan: gaya elemen terpilih, atau bawaan untuk elemen berikutnya.
-use crate::app::App;
+use crate::app::{App, simulate};
 use crate::command::Command;
 use crate::domain::layout::Flow;
 use crate::domain::sim::Sim;
 use crate::domain::*;
-use crate::editor::Edit;
+use crate::editor::{Edit, Tool};
 use crate::lang::{tr, trf};
 use crate::render::themed;
 use crate::ui::icons::Icon;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{IconButton, SWATCH, icon_choices, name, row, swatch, text_choices};
 use egui::{
-    Align, Button, CollapsingHeader, ComboBox, DragValue, Layout, RichText, ScrollArea, Slider, Ui, Vec2,
-    vec2,
+    Align, Button, CollapsingHeader, ComboBox, DragValue, Layout, RichText, ScrollArea, Slider, TextEdit, Ui,
+    Vec2, vec2,
 };
 
 const STROKES: [(Rgb, &str); 8] = [
@@ -34,6 +34,54 @@ const FILLS: [(Rgb, &str); 7] = [
     ([210, 222, 255], "Periwinkle"),
     ([232, 236, 240], "Gray"),
 ];
+
+/// Pengaturan khusus tiap jenis diagram punya tab sendiri, terpisah dari gaya yang berlaku untuk semuanya.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum Tab {
+    #[default]
+    Simulation,
+    Columns,
+    Lanes,
+    Tasks,
+    Layout,
+    Connector,
+    Arrange,
+    Style,
+}
+
+impl Tab {
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Simulation => "Simulation",
+            Tab::Columns => "Columns",
+            Tab::Lanes => "Lanes",
+            Tab::Tasks => "Tasks",
+            Tab::Layout => "Layout",
+            Tab::Connector => "Connector",
+            Tab::Arrange => "Arrange",
+            Tab::Style => "Style",
+        }
+    }
+
+    /// Tab yang ada untuk pilihan ini, yang khusus duluan. `connecting` = mau menggambar konektor.
+    fn all(sel: &[Element], simulating: bool, connecting: bool) -> Vec<Tab> {
+        let one = |f: fn(&Element) -> bool| matches!(sel, [e] if f(e));
+        let lines = sel.iter().filter(|e| e.connector().is_some()).count();
+        let only_lines = lines > 0 && lines == sel.len();
+        let tabs = [
+            (simulating && one(|e| Sim::of(e).is_some()), Tab::Simulation),
+            (one(Element::is_table), Tab::Columns),
+            (one(Element::is_pool), Tab::Lanes),
+            (one(Element::is_gantt), Tab::Tasks),
+            (one(|e| e.stack.is_some()), Tab::Layout),
+            (only_lines || (sel.is_empty() && connecting), Tab::Connector),
+            (sel.len() > 1, Tab::Arrange),
+            (lines > 0 && !only_lines, Tab::Connector),
+            (true, Tab::Style),
+        ];
+        tabs.into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    }
+}
 
 /// Isi panel dibaca dari `sel`; perubahannya dikumpulkan dulu, baru diterapkan sekaligus.
 struct Form<'a> {
@@ -205,20 +253,44 @@ impl Form<'_> {
             (Route::Curved, Icon::Route(Route::Curved), "Curved connector"),
         ];
         let t = self.t;
-        if let Some(v) = row(ui, "Connector", t, |ui| icon_choices(ui, &routes, Some(route), t)) {
+        if let Some(v) = row(ui, "Path", t, |ui| icon_choices(ui, &routes, Some(route), t)) {
             self.route = v;
             self.connectors.push(Box::new(move |c| c.route = v));
         }
-        if let Some(h) = row(ui, "Start", t, |ui| head_picker(ui, "Start", heads.0)) {
-            self.heads.0 = h;
-            self.connectors.push(Box::new(move |c| c.a.head = h));
-        }
-        if let Some(h) = row(ui, "End", t, |ui| head_picker(ui, "End", heads.1)) {
-            self.heads.1 = h;
-            self.connectors.push(Box::new(move |c| c.b.head = h));
+        let ends = current.map(|c| c.ends.clone());
+        for (i, head) in [heads.0, heads.1].into_iter().enumerate() {
+            self.end_row(ui, i, head, ends.as_ref().map(|e| e[i].clone()));
         }
         if bends && ui.button(tr("Remove bends")).clicked() {
             self.connectors.push(Box::new(|c| c.via.clear()));
+        }
+    }
+
+    /// Kepala panah dan tulisan di satu ujung. `text` cuma ada kalau konektornya sudah digambar.
+    fn end_row(&mut self, ui: &mut Ui, i: usize, head: Head, text: Option<String>) {
+        let (title, label) = [("Start", "Start label"), ("End", "End label")][i];
+        let mut typed = None;
+        let picked = row(ui, title, self.t, |ui| {
+            let picked = head_picker(ui, title, head);
+            if let Some(mut text) = text {
+                ui.add_space(2.0);
+                let edit = TextEdit::singleline(&mut text).hint_text(tr("Text at this end"));
+                let r = ui.add(edit.desired_width(f32::INFINITY));
+                name(ui, r.id, label);
+                typed = r.changed().then_some(text);
+            }
+            picked
+        });
+        if let Some(text) = typed {
+            self.connectors.push(Box::new(move |c| c.ends[i] = text.clone()));
+        }
+        if let Some(h) = picked {
+            if i == 0 {
+                self.heads.0 = h
+            } else {
+                self.heads.1 = h
+            }
+            self.connectors.push(Box::new(move |c| if i == 0 { c.a.head = h } else { c.b.head = h }));
         }
     }
 
@@ -265,20 +337,10 @@ impl App {
 
     fn inspector_form(&mut self, ui: &mut Ui, t: &Theme) {
         let sel: Vec<Element> = self.editor.selected().cloned().collect();
-        if let [e] = &sel[..]
-            && self.sim.is_some()
-            && Sim::of(e).is_some()
-        {
-            let tabs = [(false, tr("Simulation")), (true, tr("Style"))];
-            if let Some(v) = text_choices(ui, &tabs, Some(self.panels.style_tab), t) {
-                self.panels.style_tab = v;
-            }
-            ui.add_space(8.0);
-            if !self.panels.style_tab {
-                ui.push_id(("sim", e.id), |ui| self.sim_form(ui, e, t));
-                return;
-            }
-        }
+        let connecting = matches!(self.editor.tool, Tool::Arrow | Tool::Line);
+        let tabs = Tab::all(&sel, self.sim.is_some(), connecting);
+        // Yang terakhir dipilih tetap terbuka selama jenis berikutnya juga punya.
+        let tab = if tabs.contains(&self.panels.tab) { self.panels.tab } else { tabs[0] };
         let mut form = Form {
             t,
             dark: self.prefs.dark,
@@ -289,13 +351,14 @@ impl App {
             route: self.editor.route,
             heads: self.editor.heads,
         };
-        let outlined =
-            |e: &Element| e.shape().is_some_and(|s| !matches!(s.0, ShapeKind::Text | ShapeKind::Image));
-        let shapes = form.any(outlined);
-
         let mut act = None;
         ui.horizontal(|ui| {
-            ui.label(RichText::new(form.title()).size(14.0).strong());
+            let title = match &sel[..] {
+                [e] if tabs.contains(&Tab::Simulation) => simulate::title(e),
+                [] if connecting => tr("Connector").into(),
+                _ => form.title(),
+            };
+            ui.label(RichText::new(title).size(14.0).strong());
             if !sel.is_empty() {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
@@ -304,21 +367,56 @@ impl App {
                         let b = IconButton::new(icon, c.label()).size(vec2(28.0, 26.0));
                         act = b.show(ui, t).clicked().then_some(c).or(act);
                     }
+                    let locked = sel.iter().all(|e| e.locked);
+                    let b = IconButton::new(Icon::Lock, Command::Locked.label()).on(locked);
+                    let b = b.size(vec2(28.0, 26.0)).show(ui, t);
+                    act = b.clicked().then_some(Command::Locked).or(act);
                 });
             }
         });
-        if let [e] = &sel[..]
-            && let Some(s) = &e.stack
-        {
-            self.stack_form(ui, e.id, s.clone(), t);
-            ui.separator();
+        if tabs.len() > 1 {
+            ui.add_space(4.0);
+            let names: Vec<_> = tabs.iter().map(|v| (*v, tr(v.label()))).collect();
+            if let Some(v) = text_choices(ui, &names, Some(tab), t) {
+                self.panels.tab = v;
+            }
+            ui.add_space(6.0);
         }
-        // Isi tabel paling sering diubah, jadi tempatnya paling atas.
-        if let [e] = &sel[..]
-            && e.is_table()
-        {
-            ui.push_id(e.id, |ui| self.columns(ui, e.id, t));
+        let first = sel.first();
+        ui.push_id((tab.label(), first.map(|e| e.id)), |ui| match (tab, first) {
+            (Tab::Simulation, Some(e)) => self.sim_form(ui, e, t),
+            (Tab::Columns, Some(e)) => self.columns(ui, e.id, t),
+            (Tab::Lanes, Some(e)) => self.lanes_form(ui, e, t),
+            (Tab::Tasks, Some(e)) => self.gantt_form(ui, e, t),
+            (Tab::Layout, Some(e)) => {
+                if let Some(s) = &e.stack {
+                    self.stack_form(ui, e.id, s.clone(), t);
+                }
+            }
+            (Tab::Connector, _) => {
+                if let Some(e) = first.filter(|_| sel.iter().all(|e| e.connector().is_some())) {
+                    self.relation_row(ui, e, t);
+                }
+                form.connector(ui);
+            }
+            (Tab::Arrange, _) => self.arrange_many(ui, &sel, t),
+            _ => self.style_form(ui, &mut form, t),
+        });
+
+        let Form { styles, connectors, route, heads, .. } = form;
+        (self.editor.route, self.editor.heads) = (route, heads);
+        self.editor.edit_selection(&styles, &connectors);
+        if let Some(c) = act {
+            self.run(&ui.ctx().clone(), c);
         }
+    }
+
+    /// Yang berlaku untuk semua jenis elemen: warna, garis, teks, tautan, dan urutannya.
+    fn style_form(&mut self, ui: &mut Ui, form: &mut Form, t: &Theme) {
+        let sel = form.sel;
+        let outlined =
+            |e: &Element| e.shape().is_some_and(|s| !matches!(s.0, ShapeKind::Text | ShapeKind::Image));
+        let shapes = form.any(outlined);
         form.color(ui);
         if shapes {
             form.fill(ui);
@@ -330,15 +428,18 @@ impl App {
         if form.any(|e| !matches!(e.kind, Kind::Draw { .. })) {
             form.text(ui);
         }
-        if let [e] = &sel[..]
+        if let [e] = sel
             && e.takes_logo()
         {
             self.logo_row(ui, e, t);
         }
-        form.connector(ui);
-        if sel.len() > 1 {
-            self.arrange_many(ui, &sel, t);
-        } else if sel.iter().any(|e| stackable(e) && e.stack.is_none()) {
+        if let Some(e) = sel.first() {
+            self.link_row(ui, e, t);
+        }
+        if let [e] = sel
+            && stackable(e)
+            && e.stack.is_none()
+        {
             self.stack_button(ui, t);
         }
         // Yang jarang diubah nggak perlu menuhin panel.
@@ -347,17 +448,73 @@ impl App {
         CollapsingHeader::new(more).id_salt("more").show_unindented(ui, |ui| {
             form.opacity(ui);
             if !sel.is_empty() {
-                self.rotation(ui, &sel, t);
-                self.step(ui, &sel, t);
+                self.rotation(ui, sel, t);
+                self.step(ui, sel, t);
                 self.order(ui, t);
             }
         });
+    }
 
-        let Form { styles, connectors, route, heads, .. } = form;
-        (self.editor.route, self.editor.heads) = (route, heads);
-        self.editor.edit_selection(&styles, &connectors);
-        if let Some(c) = act {
-            self.run(&ui.ctx().clone(), c);
+    /// Relasi siap pakai; kedua ujungnya langsung terisi sesuai notasi bakunya.
+    fn relation_row(&mut self, ui: &mut Ui, e: &Element, t: &Theme) {
+        let now = e.connector().and_then(|c| Relation::of(c, e.style.dash));
+        let mut picked = None;
+        row(ui, "Relation", t, |ui| {
+            let combo = ComboBox::from_id_salt("relation").width(ui.available_width()).height(520.0);
+            let combo = combo.selected_text(now.map_or(tr("Choose..."), |r| tr(r.label)));
+            let r = combo.show_ui(ui, |ui| {
+                for n in Notation::ALL {
+                    ui.label(RichText::new(tr(n.label())).size(12.0).color(t.muted));
+                    for r in RELATIONS.iter().filter(|r| r.notation == n) {
+                        ui.push_id(n.label(), |ui| {
+                            if ui.selectable_label(now == Some(r), tr(r.label)).clicked() {
+                                picked = Some(r);
+                            }
+                        });
+                    }
+                }
+            });
+            name(ui, r.response.id, "Relation");
+        });
+        if let Some(r) = picked {
+            self.editor.set_relation(r);
+        }
+    }
+
+    /// Tautan ke halaman lain atau alamat web.
+    fn link_row(&mut self, ui: &mut Ui, e: &Element, t: &Theme) {
+        let mut new = e.link.clone();
+        let pages = &self.editor.doc.pages;
+        row(ui, "Link", t, |ui| {
+            let now = match &e.link {
+                None => tr("No link").to_owned(),
+                Some(Goto::Web(_)) => tr("Web address").to_owned(),
+                Some(Goto::Page(n)) => pages.get(*n).map_or(String::new(), |p| p.name.clone()),
+            };
+            let combo = ComboBox::from_id_salt("link").width(ui.available_width()).selected_text(now);
+            let r = combo.show_ui(ui, |ui| {
+                ui.selectable_value(&mut new, None, tr("No link"));
+                let web = matches!(e.link, Some(Goto::Web(_)));
+                if ui.selectable_label(web, tr("Web address")).clicked() && !web {
+                    new = Some(Goto::Web(String::new()));
+                }
+                for (i, p) in pages.iter().enumerate().filter(|p| p.0 != self.editor.page) {
+                    ui.push_id(i, |ui| ui.selectable_value(&mut new, Some(Goto::Page(i)), &p.name));
+                }
+            });
+            name(ui, r.response.id, "Link");
+            if let Some(Goto::Web(url)) = &mut new {
+                ui.add_space(2.0);
+                let edit = TextEdit::singleline(url).hint_text("https://...");
+                let r = ui.add(edit.desired_width(f32::INFINITY));
+                name(ui, r.id, "Web address");
+                if !url.is_empty() && web_address(url).is_none() {
+                    ui.label(RichText::new(tr("This address can't be opened")).size(12.0).color(t.muted));
+                }
+            }
+        });
+        if new != e.link {
+            self.editor.set_link(new);
         }
     }
 
@@ -419,7 +576,7 @@ impl App {
     }
 
     fn rotation(&mut self, ui: &mut Ui, sel: &[Element], t: &Theme) {
-        if sel.iter().all(|e| e.connector().is_some() || e.stack.is_some()) {
+        if sel.iter().all(|e| e.connector().is_some() || e.upright()) {
             return;
         }
         let now = if let [e] = sel { e.angle.to_degrees() } else { 0.0 };

@@ -5,6 +5,7 @@ use super::{Textures, View, logo_color, themed};
 use crate::domain::Rgb;
 use egui::epaint::{Mesh, PathShape, PathStroke, TextShape};
 use egui::{Color32, FontId, Painter, Pos2, Rect, Shape, TextureId, pos2};
+use std::f32::consts::FRAC_PI_2;
 
 /// Sudut `rect` di layar, ikut miring bareng shape-nya.
 fn corners(c: &Cached, rect: Rect, v: View) -> [Pos2; 4] {
@@ -23,7 +24,16 @@ fn textured(p: &Painter, corners: [Pos2; 4], texture: TextureId, color: Color32)
     p.add(Shape::mesh(m));
 }
 
-pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_text: bool, tex: &Textures) {
+/// `hidden` = daerah yang tulisannya lagi disunting, jadi nggak perlu dilukis.
+pub fn paint(
+    p: &Painter,
+    c: &Cached,
+    v: View,
+    dark: bool,
+    paper: Color32,
+    hidden: Option<Rect>,
+    tex: &Textures,
+) {
     let alpha = c.elem.style.opacity;
     let col = |rgb: Rgb| themed(rgb, dark).gamma_multiply(alpha);
     for prim in &c.prims {
@@ -67,16 +77,18 @@ pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_
                     stroke: PathStroke::new((width * v.zoom).max(0.6), col(*color)),
                 });
             }
-            Prim::Text { line, x, top, center, size, font, color, .. } => {
+            Prim::Text { line, x, top, center, size, font, color, up, .. } => {
                 let px = size * v.zoom;
-                if !skip_text && px > 2.0 {
+                let skip = hidden.is_some_and(|r| r.expand(1.0).contains(pos2(*x, *top)));
+                if !skip && px > 2.0 {
                     let id = FontId::new(px, family(*font));
                     let g = p.layout_no_wrap(line.clone(), id, col(*color));
                     let mut at = v.to_screen(pos2(*x, *top));
                     if *center {
                         at.x -= g.size().x / 2.0;
                     }
-                    let (angle, pivot) = (c.rot.0, v.to_screen(c.rot.1));
+                    let (angle, pivot) = up.map_or(c.rot, |p| (-FRAC_PI_2, p));
+                    let pivot = v.to_screen(pivot);
                     let at = pivot + egui::emath::Rot2::from_angle(angle) * (at - pivot);
                     p.add(TextShape::new(at, g, col(*color)).with_angle(angle));
                 }

@@ -25,6 +25,7 @@ impl Editor {
         if self.doc.pages.len() > 1 {
             self.finish_edit();
             self.doc.pages.remove(i);
+            forget_page(&mut self.doc.pages, i);
             self.views.remove(i);
             let page = if self.page > i { self.page - 1 } else { self.page };
             self.go_to_page(page.min(self.doc.pages.len() - 1));

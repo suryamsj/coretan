@@ -13,12 +13,7 @@ fn elbow_never_cuts_through_its_shapes() {
         let b = a.translate(vec2(dx, dy));
         for sa in sides {
             for sb in sides {
-                let c = Connector {
-                    a: bound(1, sa, Head::None),
-                    b: bound(2, sb, Head::Arrow),
-                    route: Route::Elbow,
-                    via: vec![],
-                };
+                let c = Connector::new(bound(1, sa, Head::None), bound(2, sb, Head::Arrow), Route::Elbow);
                 // Shape miring: cukup nggak masuk ke outline-nya.
                 for angle in [0.4, 1.2, 2.5] {
                     let (ga, gb) = (geo(a, angle), geo(b, -angle));

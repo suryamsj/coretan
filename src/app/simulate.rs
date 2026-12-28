@@ -3,6 +3,7 @@
 use super::dialogs::modal;
 use super::panels::pill;
 use super::{App, Dialog};
+use crate::app::panels::inspector::Tab;
 use crate::command::Command;
 use crate::domain::sim::{Engine, HIGHEST, Level, Limit, Network, NodeState, Role, Sim, Stats, flow, limit};
 use crate::domain::{Element, Id, Rgb, geometry};
@@ -79,21 +80,12 @@ impl Run {
             self.sampled = self.engine.now;
             for (id, s) in &self.nodes {
                 let t = self.trend.entry(*id).or_default();
-                t.push_back(gauge(s).unwrap_or(s.stats.done));
+                t.push_back(s.fullness().unwrap_or(s.stats.done));
                 if t.len() > TREND {
                     t.pop_front();
                 }
             }
         }
-    }
-}
-
-/// Seberapa penuh, 0..1. `None` untuk yang nggak punya batas.
-fn gauge(s: &NodeState) -> Option<f32> {
-    match s.sim.role {
-        Role::Client => None,
-        Role::Queue => Some((s.waiting as f32 / s.sim.room.max(1) as f32).clamp(s.busy, 1.0)),
-        _ => Some(s.busy),
     }
 }
 
@@ -106,15 +98,15 @@ fn level_color(l: Level, t: &Theme) -> Color32 {
     themed(rgb, t.dark)
 }
 
-fn count(v: f32) -> String {
+pub fn count(v: f32) -> String {
     if v > 0.0 && v < 9.95 { format!("{v:.1}") } else { format!("{v:.0}") }
 }
 
-fn duration(ms: f32) -> String {
+pub fn duration(ms: f32) -> String {
     if ms < 999.5 { format!("{} ms", count(ms)) } else { format!("{:.1} s", ms / 1000.0) }
 }
 
-fn title(e: &Element) -> String {
+pub fn title(e: &Element) -> String {
     let role = || Sim::of(e).map_or("", |s| tr(s.role.label()));
     if e.title().trim().is_empty() { role().to_owned() } else { e.title().trim().to_owned() }
 }
@@ -164,7 +156,7 @@ fn paint_card(p: &Painter, t: &Theme, r: Rect, k: f32, s: &NodeState, trend: Opt
     p.rect(r, 7.0 * k, t.panel, Stroke::new(1.0, t.line), StrokeKind::Inside);
     let inner = r.shrink2(vec2(8.0, 6.0) * k);
     let font = |size: f32| FontId::proportional(size * k);
-    let main = match (s.sim.role, gauge(s)) {
+    let main = match (s.sim.role, s.fullness()) {
         _ if s.dead() => tr("Down").to_owned(),
         (Role::Queue, _) => trf("{} waiting", &[&s.waiting]),
         (_, Some(g)) => trf("{}% busy", &[&format!("{:.0}", g * 100.0)]),
@@ -174,7 +166,7 @@ fn paint_card(p: &Painter, t: &Theme, r: Rect, k: f32, s: &NodeState, trend: Opt
     if let Some(trend) = trend.filter(|t| t.len() > 1) {
         let area = Rect::from_min_max(pos2(inner.max.x - 34.0 * k, inner.min.y + 1.0), inner.max)
             .intersect(Rect::everything_above(inner.min.y + 14.0 * k));
-        let floor = if gauge(s).is_some() { 1.0 } else { 0.001 };
+        let floor = if s.fullness().is_some() { 1.0 } else { 0.001 };
         let top = trend.iter().copied().fold(floor, f32::max);
         let x = |i: usize| area.min.x + area.width() * i as f32 / (TREND - 1) as f32;
         let pts = trend.iter().enumerate().map(|(i, v)| pos2(x(i), area.max.y - area.height() * v / top));
@@ -192,7 +184,7 @@ fn paint_card(p: &Painter, t: &Theme, r: Rect, k: f32, s: &NodeState, trend: Opt
     };
     p.text(pos2(inner.min.x, line), Align2::LEFT_TOP, left, font(10.5), t.muted);
     p.text(pos2(inner.max.x, line), Align2::RIGHT_TOP, right.0, font(10.5), right.1);
-    if let Some(g) = gauge(s) {
+    if let Some(g) = s.fullness() {
         let bar = Rect::from_min_max(pos2(inner.min.x, inner.max.y - 4.0 * k), inner.max);
         p.rect_filled(bar, 2.0 * k, t.line);
         let full = Rect::from_min_size(bar.min, vec2(bar.width() * g, bar.height()));
@@ -215,7 +207,7 @@ impl App {
     fn start_simulation(&mut self) {
         // Petunjuk "tekan ini untuk menyimulasikan" sudah nggak perlu.
         self.toast = None;
-        self.panels.style_tab = false;
+        self.panels.tab = Tab::Simulation;
         let net = Network::read(self.editor.elems());
         self.sim = Some(Run::new(net, 50.0, 1.0, self.editor.page));
         // Sisakan tempat untuk panelnya.
@@ -359,6 +351,11 @@ impl App {
                 if find.clicked() {
                     run.limit = Some(limit(&Network::read(self.editor.elems())));
                 }
+                let compare = ui.button(tr("Compare..."));
+                let tip = tr("See what a change does, before and after");
+                if compare.on_hover_text(tip).clicked() {
+                    self.open_compare(run.engine.load);
+                }
                 let (text, about) = verdict(&self.editor, &run);
                 if let Some(id) = about
                     && ui.button(tr("Show")).clicked()
@@ -387,7 +384,6 @@ impl App {
     pub fn sim_form(&mut self, ui: &mut Ui, e: &Element, t: &Theme) {
         let Some(old) = Sim::of(e) else { return };
         let mut s = old;
-        ui.label(RichText::new(title(e)).size(14.0).strong());
         row(ui, "Role", t, |ui| {
             let combo = ComboBox::from_id_salt("role").width(ui.available_width());
             let combo = combo.selected_text(tr(s.role.label())).show_ui(ui, |ui| {

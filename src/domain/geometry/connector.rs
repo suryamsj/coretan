@@ -109,6 +109,14 @@ fn exit(route: Route, t: Target, e: &End, own: Rect, other: Rect, force: Option<
     (g.raycast(dir) + dir * GAP, dir)
 }
 
+/// Jari-jari sudut jalur siku.
+pub const CORNER: f32 = 9.0;
+
+/// Jalur siku dengan sudut yang masih tajam.
+pub fn elbow_corners(c: &Connector, sa: Target, sb: Target, walls: &[Rect]) -> Vec<Pos2> {
+    Line { c, sa, sb }.around(walls)
+}
+
 /// Hitung jalur konektor jadi polyline. `walls` = shape lain yang sebaiknya dihindari.
 /// Return (titik, smooth).
 pub fn connector_path(c: &Connector, sa: Target, sb: Target, walls: &[Rect]) -> (Vec<Pos2>, bool) {
@@ -122,7 +130,7 @@ pub fn connector_path(c: &Connector, sa: Target, sb: Target, walls: &[Rect]) -> 
             }
             (p, true)
         }
-        Route::Elbow => (round_corners(&line.around(walls), 9.0), true),
+        Route::Elbow => (round_corners(&line.around(walls), CORNER), true),
     }
 }
 

@@ -1,13 +1,10 @@
 //! Nilai kecil yang formatnya sama di beberapa jenis file.
-use crate::domain::{Bind, Element, Id, Rgb, Side};
+use crate::domain::{Bind, Element, Rgb, Side};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use egui::{Pos2, Rect};
 
 pub fn finite(v: f32) -> f32 {
     if v.is_finite() { v.clamp(-1e6, 1e6) } else { 0.0 }
-}
-
-pub fn seed(id: Id) -> u64 {
-    id.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 12
 }
 
 pub fn hex(s: &str) -> Option<Rgb> {
@@ -60,6 +57,24 @@ pub fn fix_self_loop(e: &mut Element) {
             c.b.bind = c.b.bind.map(|b| Bind { side: Some(Side::Bottom), ..b });
         }
     }
+}
+
+/// Kotak tegak yang dibentuk poligon tertutup ini, kalau memang kotak.
+pub fn as_rect(pts: &[Pos2]) -> Option<Rect> {
+    let mut p = pts.to_vec();
+    if p.len() > 1 && p[0].distance(p[p.len() - 1]) < 0.05 {
+        p.pop();
+    }
+    let r = Rect::from_points(&p);
+    let corner = |q: &Pos2| {
+        let near = |a: f32, b: f32| (a - b).abs() < 0.05;
+        (near(q.x, r.min.x) || near(q.x, r.max.x)) && (near(q.y, r.min.y) || near(q.y, r.max.y))
+    };
+    let square = (0..p.len()).all(|i| {
+        let d = p[(i + 1) % p.len()] - p[i];
+        (d.x.abs() < 0.05) != (d.y.abs() < 0.05)
+    });
+    (p.len() == 4 && square && p.iter().all(corner)).then_some(r)
 }
 
 pub fn boundary_side(x: f32, y: f32) -> Option<Side> {
