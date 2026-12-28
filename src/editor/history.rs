@@ -67,6 +67,29 @@ impl Editor {
         &self.history.last
     }
 
+    /// Keadaannya sebelum langkah pertama yang masih diingat.
+    pub fn original(&self) -> &Doc {
+        self.history.undo.first().unwrap_or(&self.history.last)
+    }
+
+    /// Ganti seluruh isinya sebagai satu langkah, jadi masih bisa dibatalkan.
+    pub fn replace(&mut self, doc: Doc) {
+        self.finish_edit();
+        self.next_id = self.next_id.max(doc.max_id());
+        self.doc = doc;
+        self.keep_in_range();
+        self.selection.clear();
+        self.commit();
+    }
+
+    /// Halaman, tampilan, dan pilihannya disesuaikan dengan dokumen yang baru saja berganti.
+    fn keep_in_range(&mut self) {
+        self.views.resize(self.doc.pages.len(), DEFAULT_VIEW);
+        self.page = self.page.min(self.doc.pages.len() - 1);
+        let page = &self.doc.pages[self.page];
+        self.selection.retain(|i| page.get(*i).is_some());
+    }
+
     fn reset_history(&mut self, saved: bool) {
         self.history.undo.clear();
         self.history.redo.clear();
@@ -117,9 +140,6 @@ impl Editor {
         self.history.last = self.doc.clone();
         self.history.dirty = self.doc != self.history.saved;
         self.history.revision += 1;
-        self.views.resize(self.doc.pages.len(), DEFAULT_VIEW);
-        self.page = self.page.min(self.doc.pages.len() - 1);
-        let page = &self.doc.pages[self.page];
-        self.selection.retain(|i| page.get(*i).is_some());
+        self.keep_in_range();
     }
 }

@@ -9,6 +9,7 @@ use crate::platform::recovery::Recovery;
 use crate::render::Scene;
 use egui::{Context, Pos2, Vec2, ViewportCommand};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 /// Hal yang ditunda sampai orangnya memutuskan mau menyimpan atau nggak.
 #[derive(Clone, PartialEq, Debug)]
@@ -27,6 +28,11 @@ pub struct Session {
     pub recovery: Option<Recovery>,
     /// Terbaru di depan.
     pub recent: Vec<PathBuf>,
+    /// Folder riwayat selama dokumennya belum punya file.
+    pub draft: Option<String>,
+    /// Kapan versi terakhir disimpan, dan revisi yang terakhir dilihat.
+    pub kept_at: Option<Instant>,
+    pub seen: Option<u64>,
     /// Nama awal untuk hasil import yang belum disimpan.
     suggested: Option<String>,
     /// Revisi terakhir yang sudah dicadangkan.
@@ -97,7 +103,9 @@ impl App {
     // ---- buka ----
 
     fn load(&mut self, doc: Doc, path: Option<PathBuf>, saved: bool) {
+        self.keep_leaving();
         self.editor.load(doc, saved);
+        (self.session.draft, self.session.kept_at, self.session.seen) = (None, None, None);
         self.canvas = Canvas::default();
         self.textures.clear();
         self.saved_design = None;
@@ -224,6 +232,7 @@ impl App {
             Ok(()) => {
                 self.editor.mark_saved();
                 self.session.path = Some(path.to_owned());
+                self.keep_saved();
                 self.remember(path);
                 self.notify(tr("Saved"));
                 true
@@ -431,6 +440,7 @@ impl App {
             self.editor.finish_edit();
             self.editor.commit();
         }
+        self.keep_leaving();
         self.write_recovery();
     }
 

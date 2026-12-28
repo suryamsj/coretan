@@ -13,6 +13,7 @@ pub enum Command {
     ClearRecent,
     Templates,
     SaveTemplate,
+    Versions,
     Open,
     Save,
     SaveAs,
@@ -101,6 +102,7 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Do(Save),
             Do(SaveAs),
             Do(SaveTemplate),
+            Do(Versions),
             Line,
             Do(InsertImage),
             Do(FromText),
@@ -197,6 +199,7 @@ impl Command {
             New => "New",
             Templates => "Templates...",
             SaveTemplate => "Save page as a template...",
+            Versions => "Version history...",
             Open => "Open...",
             Command::Recent(_) => "Open recent",
             ClearRecent => "Clear this list",
@@ -301,6 +304,7 @@ impl Command {
             RemoveAutoLayout
             | InsertImage
             | SaveTemplate
+            | Versions
             | ExportPng
             | ExportPngTransparent
             | ExportSvg

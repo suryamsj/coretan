@@ -16,6 +16,7 @@ mod settings;
 mod simulate;
 mod text_box;
 mod tour;
+mod versions;
 
 #[cfg(test)]
 pub use compare::{Compare, Pick};
@@ -33,6 +34,7 @@ use crate::lang::{self, Lang};
 use crate::platform::library::Library;
 use crate::platform::menu::NativeMenu;
 use crate::platform::open_files;
+use crate::platform::versions::Versions;
 use crate::render::Textures;
 use crate::render::fonts::Fonts;
 use crate::ui::theme::{Skin, Theme, apply_theme, theme};
@@ -53,6 +55,8 @@ pub struct App {
     pub find: Option<find::Find>,
     /// Template buatan sendiri; `None` = nggak ada tempat menyimpannya.
     pub library: Option<Library>,
+    /// Riwayat versi; `None` = nggak ada tempat menyimpannya.
+    pub versions: Option<Versions>,
     /// Presentasi yang lagi jalan.
     pub show: Option<present::Show>,
     /// Simulasi beban yang lagi jalan.
@@ -136,6 +140,7 @@ impl App {
             dialog: None,
             find: None,
             library: None,
+            versions: None,
             show: None,
             sim: None,
             saved_design: None,
@@ -274,6 +279,7 @@ impl eframe::App for App {
 
         self.panel_focus = ctx.memory(|m| m.focused().is_some());
         self.keep_recovery(&ctx);
+        self.keep_versions();
         self.update_title(&ctx);
         self.sync_menu(&ctx);
     }

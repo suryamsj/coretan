@@ -14,7 +14,7 @@ mod tests;
 mod ui;
 
 use app::App;
-use platform::{library::Library, menu::NativeMenu, open_files, recovery::Recovery};
+use platform::{library::Library, menu::NativeMenu, open_files, recovery::Recovery, versions::Versions};
 use ui::app_icon;
 
 const APP_NAME: &str = "Coretan";
@@ -38,6 +38,10 @@ fn start(cc: &eframe::CreationContext<'_>, file: Option<String>) -> App {
     app.menu = NativeMenu::install(cc);
     app.session.recovery = eframe::storage_dir(APP_NAME).and_then(|d| Recovery::open(&d));
     app.library = eframe::storage_dir(APP_NAME).map(|d| Library::new(&d));
+    app.versions = eframe::storage_dir(APP_NAME).map(|d| Versions::new(&d));
+    if let Some(v) = &app.versions {
+        v.sweep();
+    }
     app.restore();
     app.welcome();
     open_files::listen(&cc.egui_ctx);

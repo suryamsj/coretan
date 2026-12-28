@@ -24,6 +24,7 @@ mod simulation;
 mod stacks;
 mod tables;
 mod tabs;
+mod versions;
 
 pub use crate::app::{App, Pending, Prefs};
 pub use crate::domain::*;

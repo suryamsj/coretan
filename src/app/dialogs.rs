@@ -3,6 +3,7 @@ use super::compare::Compare;
 use super::gallery::Gallery;
 use super::text_box::TextBox;
 use super::tour::Tour;
+use super::versions::History;
 use super::{App, Tab};
 use crate::command::Command;
 use crate::editor::Tool;
@@ -24,6 +25,7 @@ pub enum Dialog {
     /// Penjelasan simulasi.
     Simulation,
     Compare(Compare),
+    Versions(History),
     /// Nama yang lagi diketik.
     SaveTemplate(String),
 }
@@ -53,6 +55,7 @@ impl App {
             Some(Dialog::Templates(g)) => self.gallery(ctx, t, g),
             Some(Dialog::SaveTemplate(s)) => self.save_template_dialog(ctx, t, s),
             Some(Dialog::Compare(c)) => self.compare_dialog(ctx, t, c),
+            Some(Dialog::Versions(h)) => self.versions_dialog(ctx, t, h),
             Some(Dialog::Simulation) => self.simulation_help(ctx, t),
             Some(Dialog::FromText(b)) => self.text_box(ctx, t, b),
             None => {}
