@@ -127,6 +127,7 @@ impl Default for Prefs {
 
 const PREFS_KEY: &str = "prefs";
 const RECENT_KEY: &str = "recent";
+const LAST_KEY: &str = "last";
 
 impl App {
     pub fn new(ctx: &Context, doc: Doc) -> Self {
@@ -166,6 +167,7 @@ impl App {
         if let Some(list) = storage.and_then(|s| eframe::get_value(s, RECENT_KEY)) {
             self.session.recent = list;
         }
+        self.session.last = storage.and_then(|s| eframe::get_value(s, LAST_KEY));
     }
 
     /// Pakai semua pilihan di `p` sekarang juga.
@@ -301,6 +303,8 @@ impl eframe::App for App {
         // Nama file yang bukan Unicode nggak bisa ditulis, dan jangan sampai menggagalkan sisanya.
         let recent: Vec<_> = self.session.recent.iter().filter(|p| p.to_str().is_some()).collect();
         eframe::set_value(storage, RECENT_KEY, &recent);
+        let path = self.session.path.as_ref().filter(|p| p.to_str().is_some());
+        eframe::set_value(storage, LAST_KEY, &(path, self.editor.page));
     }
 
     fn on_exit(&mut self) {

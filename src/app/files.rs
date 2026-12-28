@@ -31,6 +31,8 @@ pub struct Session {
     pub recovery: Option<Recovery>,
     /// Terbaru di depan.
     pub recent: Vec<PathBuf>,
+    /// File dan halaman yang terbuka waktu Coretan terakhir ditutup.
+    pub last: Option<(Option<PathBuf>, usize)>,
     /// Folder riwayat selama dokumennya belum punya file.
     pub draft: Option<String>,
     /// Kapan versi terakhir disimpan, dan revisi yang terakhir dilihat.
@@ -394,13 +396,16 @@ impl App {
 
     // ---- cadangan dan penutupan ----
 
-    pub fn restore(&mut self) {
+    /// Return true kalau ada yang dipulihkan.
+    pub fn restore(&mut self) -> bool {
         let saved = self.session.recovery.as_ref().and_then(Recovery::read);
+        let found = saved.is_some();
         if let Some(b) = saved {
             self.load(b.doc, b.path, false);
             self.session.draft = b.draft;
             self.notify(tr("Restored unsaved work from last time"));
         }
+        found
     }
 
     pub fn write_recovery(&mut self) {

@@ -44,7 +44,8 @@ fn start(cc: &eframe::CreationContext<'_>, file: Option<String>) -> App {
         v.sweep();
     }
     app.agents.dir = eframe::storage_dir(APP_NAME);
-    app.restore();
+    let restored = app.restore();
+    app.resume(restored, file.is_some());
     app.welcome();
     open_files::listen(&cc.egui_ctx);
     app.open_from_outside(&cc.egui_ctx, file.map(Into::into).into_iter().collect());

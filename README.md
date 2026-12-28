@@ -77,6 +77,7 @@ Indonesia dari menu View. Di Windows dan Linux, ⌘ itu Ctrl.
 - Tautan: bentuk bisa ngarah ke halaman lain atau alamat web, dan bisa diklik pas presentasi.
 - File yang terakhir dibuka ada di File > Open recent, dan di kanvas yang masih kosong.
 - Yang belum disimpan tetap dicadangkan, jadi balik lagi kalau aplikasinya ketutup tiba-tiba.
+- Pas dibuka lagi, Coretan langsung nampilin diagram dan halaman yang terakhir lu buka.
 - Kelupaan nyimpen? Diagram yang ditutup tanpa pernah di-save masih bisa diambil lagi selama 30 hari lewat
   File > Recover unsaved.
 - Riwayat versi (File > Version history): Coretan nyimpen versi lama tiap lu save dan tiap beberapa menit

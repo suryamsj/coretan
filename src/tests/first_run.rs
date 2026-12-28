@@ -186,3 +186,86 @@ fn files_opened_from_outside() {
     assert_eq!(h.state().session.pending, Some(Pending::Open(Some(b))));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[derive(Default)]
+struct Memory(std::collections::HashMap<String, String>);
+
+impl eframe::Storage for Memory {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+    fn set_string(&mut self, key: &str, value: String) {
+        self.0.insert(key.into(), value);
+    }
+    fn remove_string(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+    fn flush(&mut self) {}
+}
+
+/// Tutup lalu buka lagi, dengan pengaturan dan cadangan yang sama.
+fn reopen(mut h: H, dir: &std::path::Path, memory: &mut Memory, skip: bool) -> H {
+    eframe::App::save(h.state_mut(), memory);
+    eframe::App::on_exit(h.state_mut());
+    drop(h);
+    let mut h = harness(Doc::default());
+    let ctx = h.ctx.clone();
+    let app = h.state_mut();
+    app.load_prefs(&ctx, Some(memory));
+    app.session.recovery = Recovery::open(dir);
+    let restored = app.restore();
+    app.resume(restored, skip);
+    h.run_steps(3);
+    h
+}
+
+#[test]
+fn coretan_opens_where_it_was_closed() {
+    let dir = tmp("resume");
+    let file = saved(&dir, "a.coretan");
+    let memory = &mut Memory::default();
+    let mut h = harness(Doc::default());
+    h.state_mut().session.recovery = Recovery::open(&dir);
+    h.state_mut().open_path(&file);
+    h.run_steps(2);
+    h.state_mut().editor.add_page();
+    h.state_mut().editor.add_page();
+    h.state_mut().editor.go_to_page(1);
+    h.run_steps(2);
+    assert!(h.state_mut().save_to(&file));
+    let place =
+        |h: &H| (h.state().session.path.clone(), h.state().editor.doc.pages.len(), h.state().editor.page);
+
+    let mut h = reopen(h, &dir, memory, false);
+    assert_eq!(place(&h), (Some(file.clone()), 3, 1));
+    assert!(!h.state().editor.is_dirty() && !h.state().editor.can_undo());
+
+    // Mati mendadak dengan perubahan yang belum disimpan: halamannya juga ikut.
+    h.state_mut().editor.go_to_page(2);
+    shape(&mut h, ShapeKind::Star, 0.0, 0.0, 100.0, 100.0);
+    let h = reopen(h, &dir, memory, false);
+    assert_eq!(place(&h), (Some(file.clone()), 3, 2));
+    assert!(h.state().editor.is_dirty() && h.state().editor.elems().len() == 1);
+
+    // Jendela kedua mulai kosong, supaya dua jendela nggak saling menimpa file yang sama.
+    let mut second = harness(Doc::default());
+    let ctx = second.ctx.clone();
+    second.state_mut().load_prefs(&ctx, Some(&*memory));
+    second.state_mut().session.recovery = Recovery::open(&dir);
+    second.state_mut().resume(false, false);
+    assert_eq!(second.state().session.path, None);
+    drop(second);
+
+    let mut h = h;
+    assert!(h.state_mut().save_to(&file));
+    let h = reopen(h, &dir, memory, true);
+    assert_eq!(place(&h), (None, 1, 0), "yang diminta dari luar didahulukan");
+    let mut h = h;
+    h.state_mut().open_path(&file);
+    h.run_steps(2);
+    std::fs::remove_file(&file).unwrap();
+    let h = reopen(h, &dir, memory, false);
+    assert_eq!(place(&h), (None, 1, 0), "filenya sudah nggak ada");
+    drop(h);
+    std::fs::remove_dir_all(dir).unwrap();
+}
