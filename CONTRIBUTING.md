@@ -38,7 +38,7 @@ buat menjelaskan alasan, bukan mengulang isi kodenya.
 | `lang` | Bahasa antarmuka dan terjemahannya | - |
 | `render` | Elemen jadi garis dan teks, efek coretan, font | `domain` |
 | `editor` | Pilihan, undo, halaman, clipboard, zoom | `domain`, `render`, `lang` |
-| `formats` | Baca draw.io, Excalidraw, Mermaid, dan SQL; tulis SVG, PNG, PDF, dan Mermaid | `domain`, `render`, `lang` |
+| `formats` | Baca draw.io, Excalidraw, Mermaid, dan SQL; tulis semuanya kecuali SQL, plus SVG, PNG, dan PDF | `domain`, `render`, `lang` |
 | `templates` | Diagram contoh | `domain`, `formats`, `lang` |
 | `platform` | Menu native, file cadangan, template buatan sendiri | `domain`, `command`, `lang` |
 | `ui` | Tema, ikon, tombol | `domain`, `render`, `lang` |

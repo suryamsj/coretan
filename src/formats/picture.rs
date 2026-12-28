@@ -20,7 +20,8 @@ impl Painter<'_> {
         e.angle = 0.0;
         let mut scene = Scene::default();
         scene.update(self.ctx, std::slice::from_ref(&e));
-        let opt = Options { background: false, crop: Some(rect) };
+        // Tulisan di dalam gambar nggak ikut berubah warna di mode gelap, jadi latarnya harus ada.
+        let opt = Options { background: e.is_gantt(), crop: Some(rect) };
         B64.encode(self.exporter.svg(&[&e], &scene, self.images, &opt).map_or(String::new(), |s| s.0))
     }
 

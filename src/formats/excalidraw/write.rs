@@ -84,6 +84,7 @@ pub fn write(elems: &[&Element], scene: &Scene, paint: &Painter) -> Written {
             Kind::Connector(c) => w.connector(e, c),
             Kind::Draw { pts } => {
                 let mut v = w.line("freedraw", e, pts);
+                v["strokeWidth"] = json!(e.style.width / super::PEN);
                 v["pressures"] = json!([]);
                 v["simulatePressure"] = json!(true);
                 w.out.push(v);
@@ -170,6 +171,12 @@ impl Writer<'_> {
     }
 
     fn text(&mut self, e: &Element, text: &str, r: Rect, align: &str) -> Value {
+        // Font mereka sedikit lebih lebar, dan yang keluar dari kotaknya kepotong.
+        let more = r.width() * 0.15;
+        let r = match align {
+            "center" => r.expand2(vec2(more / 2.0, 0.0)),
+            _ => Rect::from_min_size(r.min, r.size() + vec2(more, 0.0)),
+        };
         let mut v = self.base("text", e, r);
         let st = &e.style;
         v["strokeColor"] = json!(hex(st.text.unwrap_or(st.stroke)));

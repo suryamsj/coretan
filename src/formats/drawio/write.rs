@@ -360,6 +360,10 @@ impl Writer<'_> {
         if kind.label_below() {
             style += "verticalLabelPosition=bottom;verticalAlign=top;";
         }
+        if kind == ShapeKind::Text {
+            // Di sana teks juga digambar garis tepinya.
+            style = style.replace(&format!("strokeColor={};", hex(e.style.stroke)), "strokeColor=none;");
+        }
         if kind == ShapeKind::Text && !wrap {
             style = style.replace("whiteSpace=wrap;", "");
         }
@@ -491,7 +495,7 @@ impl Writer<'_> {
         let mut ends = String::new();
         for (end, name, port) in [(&c.a, "source", "exit"), (&c.b, "target", "entry")] {
             let Some((b, target)) = end.bind.and_then(|b| Some((b, self.page.get(b.id)?))) else { continue };
-            let rows = target.is_table().then(|| rows(&target.text).count()).unwrap_or(0);
+            let rows = if target.is_table() { rows(&target.text).count() } else { 0 };
             let cell = match b.row.filter(|r| *r < rows) {
                 Some(row) => format!("e{}r{row}", b.id),
                 None => format!("e{}", b.id),

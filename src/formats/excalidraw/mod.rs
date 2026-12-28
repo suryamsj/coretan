@@ -10,6 +10,9 @@ use egui::{Pos2, Rect, Vec2, pos2, vec2};
 use serde_json::Value;
 use std::collections::HashMap;
 
+/// Garis pensil Excalidraw sekian kali lebih tebal dari angkanya.
+const PEN: f32 = 3.5;
+
 pub fn read(v: &Value) -> Result<Imported, String> {
     let empty = vec![];
     let src: Vec<&Value> = v
@@ -85,6 +88,7 @@ pub fn read(v: &Value) -> Result<Imported, String> {
             },
             width: match e["strokeWidth"].as_f64().unwrap_or(2.0) as f32 {
                 _ if stroke.is_none() && !matches!(kind, "text" | "arrow" | "line") => 0.0,
+                w if matches!(kind, "freedraw" | "draw") => (finite(w) * PEN).clamp(0.5, 40.0),
                 2.0 => 1.75,
                 4.0 => 3.5,
                 w => finite(w).clamp(0.5, 40.0),

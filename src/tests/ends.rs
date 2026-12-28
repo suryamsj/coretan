@@ -151,8 +151,8 @@ fn relation_is_picked_from_the_panel() {
 fn screenshot_crows_feet() {
     let mut doc = Doc::default();
     let text = "erDiagram\nA ||--|| B : satu-satu\nA ||--o{ C : satu-banyak\nA |o--|{ D : opsional\nE }o--o{ F : banyak-banyak";
-    let read = |s: &str| crate::formats::text::read(s).unwrap().unwrap().elements(&Style::default());
-    doc.pages[0].elements = read(text);
+    let read = crate::formats::text::read(text).unwrap().unwrap();
+    doc.pages[0].elements = read.elements(&Style::default());
     let written = mermaid::write(&doc.pages[0].elements).unwrap().text;
     for mark in ["||--||", "||--o{", "|o--|{", "}o--o{"] {
         assert!(written.contains(mark), "{mark}: {written}");

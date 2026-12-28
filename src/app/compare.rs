@@ -36,6 +36,9 @@ struct Measured {
     figures: [Figures; 2],
 }
 
+/// Kesibukan satu komponen, kalau komponennya ada di rancangan itu.
+type Load = Option<(f32, Level)>;
+
 /// Bedanya dalam kata-kata pendek.
 fn change(before: f32, after: f32, more_is_better: bool) -> (String, Verdict) {
     let v = judge(before, after, more_is_better);
@@ -86,7 +89,7 @@ fn lines(elems: [&[Element]; 2], f: &[Figures; 2]) -> (Vec<Line>, Vec<Line>) {
     figures.push(line(tr("Gives first"), gives, (String::new(), Verdict::Same)));
 
     // Komponen dicocokkan dari namanya, karena halaman lain punya id sendiri.
-    let mut names: Vec<(String, [Option<(f32, Level)>; 2])> = vec![];
+    let mut names: Vec<(String, [Load; 2])> = vec![];
     for i in [0, 1] {
         for p in &f[i].parts {
             let Some(busy) = p.busy else { continue };
