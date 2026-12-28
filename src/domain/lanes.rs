@@ -157,6 +157,16 @@ impl Page {
         self.elements[..i].iter().rev().find(holds).map(|o| o.id)
     }
 
+    /// Swimlane terdalam tiap isi, dan nomor lajurnya.
+    pub fn innermost_lanes(&self) -> HashMap<Id, (Id, usize)> {
+        let owned = self.elements.iter().enumerate().filter_map(|(i, e)| {
+            let pool = self.pool_of(i)?;
+            let lane = self.get(pool)?.lane_at(middle(e)?).map_or(0, |l| l.0);
+            Some((e.id, (pool, lane)))
+        });
+        owned.collect()
+    }
+
     /// Semua yang ada di dalam kotak swimlane `id`, beserta nomor lajurnya. Isi swimlane di dalamnya
     /// ikut terhitung.
     pub fn pool_contents(&self, id: Id) -> Vec<(Id, usize)> {

@@ -1,4 +1,7 @@
 //! Baca file draw.io: `.drawio`, XML polos, dan SVG hasil export-nya.
+mod write;
+pub use write::{Written, write};
+
 use super::html::strip_html;
 use super::values::{boundary_side, data_url, finite, fix_self_loop, hex, percent};
 use super::{Imported, image_file};
@@ -14,6 +17,7 @@ struct Cell<'a> {
     id: &'a str,
     node: Node<'a, 'a>,
     label: String,
+    link: Option<&'a str>,
     style: HashMap<String, String>,
     kids: Vec<usize>,
 }
@@ -60,15 +64,17 @@ pub fn read(s: &str) -> Result<Imported, String> {
     let mut out = Imported { doc: Doc { pages: vec![], ..Doc::default() }, skipped: 0 };
     let mut next = 0;
     if root.tag_name().name() == "mxGraphModel" {
-        page(root, "Page 1", &mut out, &mut next);
+        page(root, "Page 1", &[], &mut out, &mut next);
     }
-    for (i, d) in root.children().filter(|n| n.has_tag_name("diagram")).enumerate() {
+    let diagrams = || root.children().filter(|n| n.has_tag_name("diagram"));
+    let pages: Vec<&str> = diagrams().map(|d| d.attribute("id").unwrap_or_default()).collect();
+    for (i, d) in diagrams().enumerate() {
         let name = d.attribute("name").map_or_else(|| trf("Page {}", &[&(i + 1)]), str::to_owned);
         if let Some(m) = d.children().find(|n| n.has_tag_name("mxGraphModel")) {
-            page(m, &name, &mut out, &mut next);
+            page(m, &name, &pages, &mut out, &mut next);
         } else if let Some(t) = d.text().map(str::trim).filter(|t| !t.is_empty()) {
             let text = inflate(t)?;
-            page(xml(&text)?.root_element(), &name, &mut out, &mut next);
+            page(xml(&text)?.root_element(), &name, &pages, &mut out, &mut next);
         } else {
             out.doc.pages.push(Page { name, elements: vec![] });
         }
@@ -147,6 +153,10 @@ fn exact_kind(name: &str) -> Option<ShapeKind> {
         "cross" => ShapeKind::Plus,
         "cube" => ShapeKind::Cube,
         "folder" => ShapeKind::Package,
+        "datastore" => ShapeKind::Stack,
+        "umllifeline" => ShapeKind::Lifeline,
+        "message" => ShapeKind::Message,
+        "annotation_1" => ShapeKind::Annotation,
         "component" | "module" => ShapeKind::Component,
         "pentagon" => ShapeKind::Pentagon,
         "octagon" | "octagon2" => ShapeKind::Octagon,
@@ -193,11 +203,23 @@ fn has_direction(k: ShapeKind) -> bool {
     matches!(k, BlockArrow | DoubleArrow | Chevron | Trapezoid | Delay | Display | OffPage)
 }
 
+/// Shape yang namanya kita titipkan sendiri waktu mengekspor.
+fn named_kind(c: &Cell) -> Option<ShapeKind> {
+    let name = c.get("coretan")?;
+    ShapeKind::ALL.iter().copied().find(|k| format!("{k:?}") == name)
+}
+
 fn shape_kind(c: &Cell) -> ShapeKind {
+    if let Some(k) = named_kind(c) {
+        return k;
+    }
     let base = c.get("base").unwrap_or_default();
     let shape = c.get("shape").unwrap_or(base).to_lowercase();
     if let Some(k) = exact_kind(&shape).or_else(|| bpmn_kind(c, &shape)) {
         return k;
+    }
+    if shape == "mxgraph.arrows2.arrow" {
+        return if c.num("dy") == Some(0.0) { ShapeKind::Step } else { ShapeKind::BlockArrow };
     }
     // Urutannya penting: nama yang lebih khusus duluan.
     let table = [
@@ -210,7 +232,6 @@ fn shape_kind(c: &Cell) -> ShapeKind {
         ("start_", ShapeKind::Ellipse),
         ("cylinder", ShapeKind::Cylinder),
         ("database", ShapeKind::Cylinder),
-        ("datastore", ShapeKind::Cylinder),
         ("direct_data", ShapeKind::Queue),
         ("cloud", ShapeKind::Cloud),
         ("document", ShapeKind::Document),
@@ -243,6 +264,7 @@ fn arrow_head(c: &Cell, k: &str, fill: &str, default: &str) -> Head {
         "ERzeroToMany" => Head::ZeroMany,
         "block" | "blockThin" if hollow => Head::Hollow,
         "classic" | "classicThin" | "block" | "blockThin" => Head::Triangle,
+        "diamond" | "diamondThin" if hollow => Head::OpenDiamond,
         "diamond" | "diamondThin" => Head::Diamond,
         "oval" | "circle" | "circlePlus" => Head::Dot,
         s if s.starts_with("ER") => Head::Many,
@@ -255,12 +277,16 @@ struct Ctx<'c, 'a> {
     ids: HashMap<&'a str, Id>,
     /// Sel yang jadi baris tabel.
     rows: HashMap<&'a str, usize>,
+    /// Garis yang menunggu semua shape-nya dibaca: letaknya di urutan gambar, sel, titik asal, grup.
+    edges: Vec<(usize, usize, Vec2, Option<Id>)>,
     out: Vec<Element>,
     images: images::Images,
+    /// Id tiap halaman, untuk tautan antar halaman.
+    pages: &'c [&'c str],
     skipped: usize,
 }
 
-fn page(model: Node, name: &str, out: &mut Imported, next: &mut Id) {
+fn page(model: Node, name: &str, pages: &[&str], out: &mut Imported, next: &mut Id) {
     let Some(root) = model.children().find(|n| n.has_tag_name("root")) else {
         out.doc.pages.push(Page { name: name.into(), elements: vec![] });
         return;
@@ -276,7 +302,7 @@ fn page(model: Node, name: &str, out: &mut Imported, next: &mut Id) {
         let label =
             if style.get("html").is_some_and(|v| v == "1") { strip_html(raw) } else { raw.trim().to_owned() };
         let id = n.attribute("id").or(cell.attribute("id")).unwrap_or_default();
-        cells.push(Cell { id, node: cell, label, style, kids: vec![] });
+        cells.push(Cell { id, node: cell, label, link: n.attribute("link"), style, kids: vec![] });
     }
     let index: HashMap<&str, usize> = cells.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
     let mut tops = vec![];
@@ -292,10 +318,20 @@ fn page(model: Node, name: &str, out: &mut Imported, next: &mut Id) {
         ids.insert(c.id, *next);
     }
     let images = std::mem::take(&mut out.doc.images);
-    let mut cx = Ctx { cells: &cells, ids, rows: HashMap::new(), out: vec![], images, skipped: 0 };
+    let mut cx = Ctx {
+        cells: &cells,
+        ids,
+        rows: HashMap::new(),
+        edges: vec![],
+        out: vec![],
+        images,
+        pages,
+        skipped: 0,
+    };
     for i in tops {
         cx.walk(i, Vec2::ZERO, None, next, 0);
     }
+    cx.place_edges();
     // Konektor ke sel yang akhirnya nggak digambar (grup, layer) dilepas.
     let drawn: std::collections::HashSet<Id> =
         cx.out.iter().filter(|e| e.shape().is_some()).map(|e| e.id).collect();
@@ -315,11 +351,12 @@ fn page(model: Node, name: &str, out: &mut Imported, next: &mut Id) {
 impl<'a> Ctx<'_, 'a> {
     fn walk(&mut self, i: usize, origin: Vec2, group: Option<Id>, next: &mut Id, depth: usize) {
         let c = &self.cells[i];
-        if c.node.attribute("visible") == Some("0") || depth > 100 {
+        // Logo digambar ulang dari namanya.
+        if c.node.attribute("visible") == Some("0") || c.on("coretanPart") || depth > 100 {
             return;
         }
         if c.is("edge") {
-            self.edge(i, origin, group);
+            self.edges.push((self.out.len(), i, origin, group));
             return;
         }
         let (mut origin, mut group) = (origin, group);
@@ -328,12 +365,34 @@ impl<'a> Ctx<'_, 'a> {
             origin = rect.min.to_vec2();
             if c.get("base") == Some("group") {
                 group = group.or(Some(self.ids[c.id]));
+            } else if let Some(lanes) = self.pool(i, rect, group) {
+                for (lane, at) in lanes {
+                    for k in self.cells[lane].kids.clone() {
+                        self.walk(k, at, group, next, depth + 2);
+                    }
+                }
+                return;
             } else if self.vertex(i, rect, group, next) {
                 return; // Isinya sudah dilebur jadi satu tabel.
             }
         }
         for &k in &c.kids {
             self.walk(k, origin, group, next, depth + 1);
+        }
+    }
+
+    /// Baca garisnya sekarang, lalu sisipkan ke urutan gambar aslinya.
+    fn place_edges(&mut self) {
+        let edges = std::mem::take(&mut self.edges);
+        let shapes = self.out.len();
+        let mut at = vec![];
+        for (spot, i, origin, group) in edges {
+            self.edge(i, origin, group);
+            at.resize(self.out.len() - shapes, spot);
+        }
+        let lines = self.out.split_off(shapes);
+        for (spot, line) in at.into_iter().zip(lines).rev() {
+            self.out.insert(spot, line);
         }
     }
 
@@ -386,7 +445,7 @@ impl<'a> Ctx<'_, 'a> {
                 (true, _) => Dash::Dashed,
                 _ => Dash::Solid,
             },
-            sketch: sketch as u8,
+            sketch: if sketch && c.num("jiggle").is_some_and(|j| j >= 2.0) { 2 } else { sketch as u8 },
             opacity: (c.num("opacity").unwrap_or(100.0) / 100.0).clamp(0.0, 1.0),
             font: if family.contains("courier") || family.contains("mono") {
                 Font::Mono
@@ -401,7 +460,66 @@ impl<'a> Ctx<'_, 'a> {
     }
 
     fn element(&self, id: Id, style: Style, group: Option<Id>, kind: Kind) -> Element {
-        Element { group, ..Element::new(id, style, "", kind) }
+        let c = self.cells.iter().find(|c| self.ids.get(c.id) == Some(&id));
+        let link = c.and_then(|c| c.link).filter(|l| !l.trim().is_empty()).map(|l| {
+            let page = l.strip_prefix("data:page/id,").and_then(|p| self.pages.iter().position(|q| *q == p));
+            page.map_or_else(|| Goto::Web(l.trim().to_owned()), Goto::Page)
+        });
+        let link = link.filter(|l| !matches!(l, Goto::Web(l) if l.starts_with("data:")));
+        let locked = c.is_some_and(|c| c.on("locked"));
+        Element { group, link, locked, ..Element::new(id, style, "", kind) }
+    }
+
+    /// Swimlane draw.io yang isinya cuma lajur berjajar rapat. Hasilnya tiap lajur dan letak pojoknya.
+    fn pool(&mut self, i: usize, rect: Rect, group: Option<Id>) -> Option<Vec<(usize, Vec2)>> {
+        let c = &self.cells[i];
+        let lane = |c: &Cell| c.get("base") == Some("swimlane") || c.get("shape") == Some("swimlane");
+        if !lane(c) || c.kids.is_empty() {
+            return None;
+        }
+        let mut lanes: Vec<(usize, Rect)> = vec![];
+        for &k in &c.kids {
+            let kid = &self.cells[k];
+            if !kid.is("vertex") || !lane(kid) {
+                return None;
+            }
+            lanes.push((k, self.rect(kid, rect.min.to_vec2())?));
+        }
+        let first = lanes[0].1;
+        let down = if lanes.len() > 1 {
+            (lanes[1].1.min.x - first.min.x).abs() < 1.0
+        } else {
+            self.cells[lanes[0].0].get("horizontal") == Some("0")
+        };
+        let ends = |r: Rect| if down { (r.min.y, r.max.y) } else { (r.min.x, r.max.x) };
+        lanes.sort_by(|a, b| ends(a.1).0.total_cmp(&ends(b.1).0));
+        if lanes.windows(2).any(|w| (ends(w[0].1).1 - ends(w[1].1).0).abs() > 1.5) {
+            return None;
+        }
+        let mut style = self.style(c, false);
+        // Warna kotaknya sering nggak diisi; yang kelihatan warna lajurnya.
+        style.stroke = style.text.take().filter(|_| style.width == 0.0).unwrap_or(style.stroke);
+        style.width = style.width.max(1.0);
+        let mut area = lanes.iter().fold(first, |a, l| a.union(l.1));
+        if !c.label.trim().is_empty() {
+            let strip = title_height(&style);
+            if down { area.min.x -= strip } else { area.min.y -= strip }
+        }
+        let list = lanes.iter().map(|(k, r)| {
+            let (lo, hi) = ends(*r);
+            Lane { size: hi - lo, ..Lane::new(self.cells[*k].label.replace('\n', " ")) }
+        });
+        let list = list.collect();
+        let id = self.ids[c.id];
+        let mut e =
+            self.element(id, style, group, Kind::Shape { shape: ShapeKind::Pool, rect: area, wrap: false });
+        e.text = c.label.replace('\n', " ");
+        e.lanes = Some(Lanes { down, list });
+        self.out.push(e);
+        for (k, _) in &lanes {
+            self.ids.insert(self.cells[*k].id, id);
+        }
+        Some(lanes.into_iter().map(|(k, r)| (k, r.min.to_vec2())).collect())
     }
 
     /// Return true kalau anak-anaknya sudah ikut ditangani.
@@ -413,9 +531,20 @@ impl<'a> Ctx<'_, 'a> {
         let make = |shape| Kind::Shape { shape, rect, wrap: false };
 
         let is_table = shape == "table" || c.get("childLayout") == Some("stackLayout");
+        let own = c.get("coretan") == Some("Card");
+        if own && c.kids.is_empty() {
+            let mut e = self.element(id, style, group, make(ShapeKind::Card));
+            (e.text, e.brand) = (c.label.clone(), logo(c));
+            self.out.push(e);
+            return true;
+        }
         if is_table && c.kids.iter().all(|k| self.cells[*k].is("vertex")) && !c.kids.is_empty() {
             let mut lines = vec![c.label.replace('\n', " ")];
             for &k in &c.kids {
+                if self.cells[k].get("coretan") == Some("Divider") {
+                    lines.push("--".into());
+                    continue;
+                }
                 let text = self.row_text(k, 0);
                 self.alias(k, id, 0, (!text.trim().is_empty()).then_some(lines.len() - 1));
                 // Garis pemisah UML cuma sel kosong; nggak perlu jadi baris.
@@ -425,6 +554,7 @@ impl<'a> Ctx<'_, 'a> {
             }
             let mut e = self.element(id, style, group, make(ShapeKind::Card));
             e.text = lines.join("\n");
+            (e.angle, e.brand) = (angle(c), logo(c));
             let need =
                 title_height(&e.style) + ROWS_PAD * 2.0 + (lines.len() as f32 - 1.0) * row_height(&e.style);
             if let Kind::Shape { rect, .. } = &mut e.kind {
@@ -435,7 +565,16 @@ impl<'a> Ctx<'_, 'a> {
         }
 
         let image = c.get("image").or_else(|| shape.strip_prefix("image="));
-        if let Some(src) = image {
+        let known = named_kind(c).filter(|k| *k != ShapeKind::Image);
+        if known == Some(ShapeKind::Text) {
+            let wrap = c.get("whiteSpace") == Some("wrap");
+            style.stroke = style.text.take().unwrap_or(style.stroke);
+            let mut e = self.element(id, style, group, Kind::Shape { shape: ShapeKind::Text, rect, wrap });
+            (e.text, e.angle) = (c.label.clone(), angle(c));
+            self.out.push(e);
+            return false;
+        }
+        if let Some(src) = image.filter(|_| known.is_none()) {
             let mut e = self.element(id, style, group, make(ShapeKind::Image));
             e.text = c.label.clone();
             e.angle = angle(c);
@@ -459,6 +598,7 @@ impl<'a> Ctx<'_, 'a> {
         let kind = if lane { ShapeKind::Rect } else { shape_kind(c) };
         let mut e = self.element(id, style.clone(), group, make(kind));
         e.angle = angle(c);
+        e.brand = logo(c);
         // Segitiga dan silinder draw.io diputar lewat `direction`; segitiganya bawaan menghadap kanan.
         let quarter = match (kind, c.get("direction").unwrap_or("east")) {
             (ShapeKind::Triangle, "east") | (ShapeKind::Cylinder, "south") => 1.0,
@@ -480,7 +620,7 @@ impl<'a> Ctx<'_, 'a> {
         let h = lines * style.font_size * 1.35;
         let below = c.get("verticalLabelPosition") == Some("bottom") && !kind.label_below();
         let top = c.get("verticalAlign") == Some("top") && rect.height() > h * 2.0;
-        let left = c.get("align") == Some("left");
+        let left = c.get("align") == Some("left") && known.is_none();
         // Label shape ikon memang sudah digambar di bawahnya.
         let place = if c.label.is_empty() || kind.label_below() {
             None
@@ -589,8 +729,14 @@ impl<'a> Ctx<'_, 'a> {
         };
         let end = |attr: &str, pos: &str, x: &str, y: &str, head| {
             let bind = c.node.attribute(attr).and_then(|t| self.ids.get(t)).map(|id| {
-                let side = c.num(x).zip(c.num(y)).and_then(|(x, y)| boundary_side(x, y));
-                Bind::new(*id, side).row(c.node.attribute(attr).and_then(|t| self.rows.get(t)).copied())
+                let at = c.num(x).zip(c.num(y));
+                let row = c.node.attribute(attr).and_then(|t| self.rows.get(t)).copied();
+                let line = self.out.iter().find(|e| e.id == *id && e.is_lifeline()).and_then(Element::shape);
+                if let Some(((_, r), (_, y))) = line.zip(at) {
+                    let tick = (y * r.height() - lifeline_head(r)) / TICK;
+                    return Bind::new(*id, None).row((tick > -0.5).then(|| tick.round().max(0.0) as usize));
+                }
+                Bind::new(*id, at.and_then(|(x, y)| boundary_side(x, y))).row(row)
             });
             (bind.is_some() || find(pos).is_some()).then(|| End {
                 pos: find(pos).unwrap_or_default(),
@@ -620,6 +766,12 @@ impl<'a> Ctx<'_, 'a> {
                     | "isometricEdgeStyle"
             )
         );
+        if c.get("coretan") == Some("Draw") {
+            let pts = std::iter::once(a.pos).chain(via).chain([b.pos]).collect();
+            let e = self.element(self.ids[c.id], self.style(c, true), group, Kind::Draw { pts });
+            self.out.push(e);
+            return;
+        }
         let route = if c.on("curved") {
             Route::Curved
         } else if bent {
@@ -652,6 +804,10 @@ impl<'a> Ctx<'_, 'a> {
         e.text = labels.join(" ");
         self.out.push(e);
     }
+}
+
+fn logo(c: &Cell) -> Option<String> {
+    c.get("coretanLogo").filter(|b| brand::Brand::find(b).is_some()).map(str::to_owned)
 }
 
 fn angle(c: &Cell) -> f32 {

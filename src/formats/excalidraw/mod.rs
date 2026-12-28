@@ -1,5 +1,8 @@
 //! Baca file `.excalidraw`.
-use super::values::{boundary_side, data_url, finite, fix_self_loop, hex};
+mod write;
+pub use write::{Written, write};
+
+use super::values::{as_rect, boundary_side, data_url, finite, fix_self_loop, hex};
 use super::{Imported, image_file};
 use crate::domain::geometry::{Geo, catmull};
 use crate::domain::*;
@@ -109,6 +112,8 @@ pub fn read(v: &Value) -> Result<Imported, String> {
             style,
             text: label.map(|l| text(l)).unwrap_or_default(),
             angle: norm_angle(num(e, "angle")),
+            locked: e["locked"] == true,
+            link: e["link"].as_str().filter(|l| !l.trim().is_empty()).map(|l| Goto::Web(l.trim().into())),
             ..Element::new(0, Style::default(), "", shape(ShapeKind::Rect))
         };
         let pts = || -> Vec<Pos2> {
@@ -134,7 +139,8 @@ pub fn read(v: &Value) -> Result<Imported, String> {
                 el.kind = Kind::Shape { shape: ShapeKind::Text, rect, wrap };
                 // Font kita beda lebar; teks rata tengah digeser supaya tengahnya tetap.
                 if !wrap && e["textAlign"] == "center" && !el.text.is_empty() {
-                    el.kind = shape(ShapeKind::Rect);
+                    let rect = rect.expand2(vec2(el.style.font_size, el.style.font_size * 0.5));
+                    el.kind = Kind::Shape { shape: ShapeKind::Rect, rect, wrap: false };
                     el.style.width = 0.0;
                 }
             }
@@ -192,6 +198,7 @@ pub fn read(v: &Value) -> Result<Imported, String> {
                     None => Head::None,
                     Some("triangle") => Head::Triangle,
                     Some("triangle_outline") => Head::Hollow,
+                    Some("diamond_outline") => Head::OpenDiamond,
                     Some(s) if s.starts_with("diamond") => Head::Diamond,
                     Some("cardinality_one" | "crowfoot_one" | "cardinality_exactly_one") => Head::One,
                     Some("cardinality_zero_or_one") => Head::ZeroOne,
@@ -203,8 +210,17 @@ pub fn read(v: &Value) -> Result<Imported, String> {
                 };
                 let elbow = e["elbowed"] == true;
                 let closed = p.len() > 3 && p[0].distance(p[p.len() - 1]) < 1.0;
+                if let Some(rect) = as_rect(&p).filter(|_| closed && kind == "line") {
+                    el.style.width = if stroke.is_some() { el.style.width } else { 0.0 };
+                    el.kind = Kind::Shape { shape: ShapeKind::Rect, rect, wrap: false };
+                    out.push(el);
+                    continue;
+                }
                 if closed && el.style.fill.take().is_some() {
                     skipped += 1; // Isian poligon bebas belum ada, garisnya tetap masuk.
+                    if stroke.is_none() {
+                        continue;
+                    }
                 }
                 if p.len() > 40 && kind == "line" {
                     el.kind = Kind::Draw { pts: if rounded { catmull(&p) } else { p } };

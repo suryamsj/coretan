@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 pub struct Options {
     pub background: bool,
+    /// Daerah yang diambil; `None` = semuanya dengan sedikit tepi.
+    pub crop: Option<Rect>,
 }
 
 struct Face {
@@ -89,6 +91,7 @@ impl Exporter {
             .filter_map(|e| Some(scene.get(e.id)?.bounds.expand(e.style.width + 6.0)))
             .reduce(|a, b| a.union(b))?
             .expand(14.0);
+        let r = opt.crop.unwrap_or(r);
         let mut s = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{:.2} {:.2} {:.2} {:.2}\" width=\"{:.2}\" height=\"{:.2}\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n",
             r.min.x,

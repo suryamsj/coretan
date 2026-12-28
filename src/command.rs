@@ -16,6 +16,8 @@ pub enum Command {
     ExportPngTransparent,
     ExportSvg,
     ExportPdf,
+    ExportDrawio,
+    ExportExcalidraw,
     Settings,
     Quit,
     Undo,
@@ -95,6 +97,9 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Do(ExportPng),
             Do(ExportPngTransparent),
             Do(ExportSvg),
+            Line,
+            Do(ExportDrawio),
+            Do(ExportExcalidraw),
         ],
     ),
     (
@@ -183,6 +188,8 @@ impl Command {
             InsertImage => "Add image...",
             FromText => "Diagram from text...",
             ExportPdf => "Export as PDF...",
+            ExportDrawio => "Export to draw.io...",
+            ExportExcalidraw => "Export to Excalidraw...",
             ExportPng => "Export as PNG...",
             ExportPngTransparent => "Export as transparent PNG...",
             ExportSvg => "Export as SVG...",
@@ -271,7 +278,8 @@ impl Command {
             LeftSidebar => (false, Key::B),
             RightSidebar => (true, Key::B),
             RemoveAutoLayout | InsertImage | SaveTemplate | ExportPng | ExportPngTransparent | ExportSvg
-            | Delete | Snap | DarkMode | PresentSteps | LogosByName | English | Indonesian | Shortcuts => {
+            | ExportDrawio | ExportExcalidraw | Delete | Snap | DarkMode | PresentSteps | LogosByName
+            | English | Indonesian | Shortcuts => {
                 return None;
             }
         };

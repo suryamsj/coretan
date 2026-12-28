@@ -122,6 +122,8 @@ pub struct Cached {
     sb: Target,
     /// Jalur konektor / coretan; kosong untuk shape.
     pub path: Vec<Pos2>,
+    /// Sudut-sudut jalur siku sebelum ditumpulkan.
+    pub corners: Vec<Pos2>,
     pub prims: Vec<Prim>,
     pub bounds: Rect,
     /// Dalam koordinat lokal (sebelum rotasi).
@@ -136,7 +138,8 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
     let st = &e.style;
     let mut rng = Rng(e.seed);
     let mut out = vec![];
-    let (mut path, mut label, mut ends) = (vec![], Rect::NOTHING, [Rect::NOTHING; 2]);
+    let (mut path, mut corners) = (vec![], vec![]);
+    let (mut label, mut ends) = (Rect::NOTHING, [Rect::NOTHING; 2]);
     let mut bounds;
     match &e.kind {
         Kind::Shape { shape, rect, wrap } => {
@@ -204,7 +207,12 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
             stroke_path(&mut out, &mut rng, &clean, &Path { pts: smooth, closed: false, smooth: true });
         }
         Kind::Connector(c) => {
-            let (mut pts, smooth) = geometry::connector_path(c, sa, sb, walls);
+            let (mut pts, smooth) = if c.route == Route::Elbow {
+                corners = geometry::elbow_corners(c, sa, sb, walls);
+                (geometry::round_corners(&corners, geometry::CORNER), true)
+            } else {
+                geometry::connector_path(c, sa, sb, walls)
+            };
             for spot in [sb, sa] {
                 if let Some(spot) = spot.filter(|s| s.behind > 0) {
                     spot.stop_outside(&mut pts);
@@ -259,7 +267,7 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
         }
         bounds = geometry::rotated_aabb(bounds, rot.1, rot.0);
     }
-    Cached { elem: e.clone(), sa, sb, path, prims: out, bounds, label, ends, rot }
+    Cached { elem: e.clone(), sa, sb, path, corners, prims: out, bounds, label, ends, rot }
 }
 
 /// Tulisan ujung dibungkus kalau lebih lebar dari ini.
@@ -559,6 +567,10 @@ pub struct Scene {
 }
 
 impl Scene {
+    pub fn take(&mut self, id: Id) -> Option<Cached> {
+        self.map.remove(&id)
+    }
+
     pub fn get(&self, id: Id) -> Option<&Cached> {
         self.map.get(&id)
     }

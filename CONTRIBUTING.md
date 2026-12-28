@@ -55,7 +55,7 @@ Kanvas dan export memakai daftar gambar yang sama dari `render`, jadi hasilnya s
    ukuran bawaan (kelipatan 20), dan fungsi gambarnya.
 2. Tulis fungsi gambarnya di file kategori yang cocok, misalnya `infra.rs`. Pakai `Figure::new`
    kalau teksnya di dalam, `Figure::icon` kalau teksnya di bawah.
-3. Kalau draw.io punya padanannya, daftarin namanya di `exact_kind` (`src/formats/drawio.rs`).
+3. Kalau draw.io punya padanannya, daftarin namanya di `exact_kind` (`src/formats/drawio/mod.rs`).
 4. Jalanin `cargo test`, lalu lihat `target/shots/shapes.png`.
 
 Palet, ikon, export, dan sambungan konektor langsung ikut. Nama variannya tersimpan di file

@@ -56,7 +56,7 @@ impl App {
             Command::LogosByName => !ed.elems().is_empty(),
             Command::SaveTemplate => self.library.is_some() && !ed.elems().is_empty(),
             Command::CopyImage | Command::CopyMermaid => !ed.elems().is_empty(),
-            Command::ExportPdf | Command::Present | Command::PresentSteps => {
+            Command::ExportPdf | Command::ExportDrawio | Command::Present | Command::PresentSteps => {
                 ed.doc.pages.iter().any(|p| !p.elements.is_empty())
             }
             Command::Cut
@@ -70,7 +70,10 @@ impl App {
             | Command::Backward
             | Command::ToBack
             | Command::FitSelection => selected,
-            Command::ExportPng | Command::ExportPngTransparent | Command::ExportSvg => !ed.elems().is_empty(),
+            Command::ExportPng
+            | Command::ExportPngTransparent
+            | Command::ExportSvg
+            | Command::ExportExcalidraw => !ed.elems().is_empty(),
             _ => true,
         };
         let checked = match c {
@@ -145,6 +148,8 @@ impl App {
             Command::CopyImage => self.copy_image(ctx),
             Command::CopyMermaid => self.copy_mermaid(ctx),
             Command::ExportPdf => self.export_pdf(ctx),
+            Command::ExportDrawio => self.export_drawio(ctx),
+            Command::ExportExcalidraw => self.export_excalidraw(ctx),
             Command::Present => self.start_show(ctx, false),
             Command::PresentSteps => self.start_show(ctx, true),
             Command::Simulate => self.toggle_simulation(),
