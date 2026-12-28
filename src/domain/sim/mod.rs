@@ -41,13 +41,44 @@ pub struct Sim {
     pub hit: f32,
     /// Yang boleh antre sebelum sisanya ditolak.
     pub room: u32,
-    /// Client: porsi beban. Rate limiter: batas per detik.
+    /// Client: porsi beban. Rate limiter: batas per detik, untuk semua salinannya bersama-sama.
     pub rate: f32,
+    /// Yang cuma meneruskan: sanggupnya satu salinan, per detik.
+    #[serde(default = "usual_pace")]
+    pub pace: f32,
+    /// Salinan yang lagi mati.
+    #[serde(default)]
+    pub down: u32,
+    /// Client: berapa detik menunggu sebelum menyerah, dan berapa kali mencoba lagi.
+    #[serde(default = "usual_patience")]
+    pub patience: f32,
+    #[serde(default)]
+    pub retries: u32,
+}
+
+fn usual_pace() -> f32 {
+    5000.0
+}
+
+fn usual_patience() -> f32 {
+    10.0
 }
 
 impl Role {
     pub fn defaults(self) -> Sim {
-        let sim = |slots, ms, room| Sim { role: self, copies: 1, slots, ms, hit: 0.8, room, rate: 50.0 };
+        let sim = |slots, ms, room| Sim {
+            role: self,
+            copies: 1,
+            slots,
+            ms,
+            hit: 0.8,
+            room,
+            rate: 50.0,
+            pace: usual_pace(),
+            down: 0,
+            patience: usual_patience(),
+            retries: 0,
+        };
         match self {
             Role::Client | Role::Balancer => sim(1, 0.0, 0),
             Role::Limiter => Sim { rate: 100.0, ..sim(1, 0.0, 0) },
@@ -61,9 +92,14 @@ impl Role {
         }
     }
 
-    /// Mengerjakan sesuatu sendiri, jadi punya kapasitas yang bisa habis.
+    /// Mengerjakan sesuatu sendiri, dan memegang slotnya sampai yang dipanggilnya selesai.
     pub fn works(self) -> bool {
-        !matches!(self, Role::Client | Role::Balancer | Role::Limiter | Role::Queue)
+        self != Role::Client && !self.passes()
+    }
+
+    /// Cuma meneruskan: sibuk sebentar per request, lalu langsung siap untuk yang berikutnya.
+    pub fn passes(self) -> bool {
+        matches!(self, Role::Balancer | Role::Limiter | Role::Queue)
     }
 
     pub fn caches(self) -> bool {
@@ -147,9 +183,19 @@ impl Sim {
         Some(Self::known(e).unwrap_or(Role::Service.defaults()))
     }
 
+    /// Yang diatur orangnya, untuk digambar. Client nggak punya salinan.
+    pub fn set_on(e: &Element) -> Option<Sim> {
+        e.sim.filter(|s| s.role != Role::Client && e.stack.is_none())
+    }
+
+    /// Salinan yang masih jalan.
+    pub fn alive(&self) -> u32 {
+        self.copies.saturating_sub(self.down)
+    }
+
     /// Berapa salinan yang perlu digambar. Yang belum diatur orangnya cuma satu.
     pub fn copies_of(e: &Element) -> u32 {
-        e.sim.filter(|s| s.role.works() && e.stack.is_none()).map_or(1, |s| s.copies)
+        Self::set_on(e).map_or(1, |s| s.copies)
     }
 
     /// Seperti `of`, tapi `None` kalau nggak ada tanda-tanda ini bagian dari sebuah sistem.
@@ -163,7 +209,13 @@ impl Sim {
 
     /// Yang bisa diselesaikan per detik kalau nggak menunggu komponen lain.
     pub fn capacity(&self) -> Option<f32> {
-        self.role.works().then(|| (self.copies * self.slots) as f32 * 1000.0 / self.ms.max(0.1))
+        let alive = self.alive() as f32;
+        match self.role {
+            Role::Client => None,
+            Role::Limiter => Some((alive * self.pace).min(if self.alive() > 0 { self.rate } else { 0.0 })),
+            r if r.passes() => Some(alive * self.pace),
+            _ => Some(alive * self.slots as f32 * 1000.0 / self.ms.max(0.1)),
+        }
     }
 }
 

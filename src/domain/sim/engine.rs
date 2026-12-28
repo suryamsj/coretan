@@ -1,6 +1,7 @@
 //! Mesin simulasi kejadian diskrit: tiap request jalan sendiri dari komponen ke komponen.
 //! Pemanggil menunggu yang dipanggilnya sambil tetap memegang slotnya, jadi kemacetan di belakang
 //! merambat ke depan seperti di sistem sungguhan. Queue memutus rantai itu.
+//! Client yang nggak sabar pergi duluan, tapi pekerjaan yang ditinggalkannya tetap diselesaikan.
 use super::meter::{Meter, Stats};
 use super::{Id, Network, Role, Sim};
 use std::cmp::Ordering;
@@ -15,8 +16,18 @@ struct Event {
     at: f64,
     /// Urutan dibuatnya, supaya kejadian di waktu yang sama selalu berurutan sama.
     order: u64,
-    /// `None` = request baru dari luar.
-    job: Option<usize>,
+    what: What,
+}
+
+enum What {
+    /// Request baru dari luar.
+    Arrive,
+    /// Pekerjaan sendiri `Job` ini selesai.
+    Go(usize),
+    /// Client berhenti menunggu, kalau stempelnya masih sama.
+    GiveUp(usize, u64),
+    /// Client mencoba lagi.
+    Again { node: usize, born: f64, tries: u32 },
 }
 
 impl Ord for Event {
@@ -43,7 +54,10 @@ struct Job {
     parent: Option<usize>,
     /// Garis yang dilewatinya untuk sampai ke sini.
     line: Option<usize>,
-    root: bool,
+    /// Dari client: sudah berapa kali dicoba sebelumnya.
+    root: Option<u32>,
+    /// Pembeda dari request lain yang pernah memakai tempat yang sama. 0 = sudah selesai atau ditinggal.
+    stamp: u64,
     depth: usize,
     born: f64,
     /// Garis yang masih harus dipanggil.
@@ -51,6 +65,8 @@ struct Job {
     step: usize,
     /// Lagi memegang slot.
     holds: bool,
+    /// Lagi diteruskan; tujuannya baru dipilih sesudahnya.
+    passing: bool,
     failed: bool,
     rejected: bool,
     /// Datanya ketemu di cache.
@@ -77,7 +93,7 @@ struct Node {
 
 impl Node {
     fn slots(&self) -> u32 {
-        (self.sim.copies * self.sim.slots).max(1)
+        self.sim.alive() * if self.sim.role.passes() { 1 } else { self.sim.slots.max(1) }
     }
 
     fn touch(&mut self, now: f64) {
@@ -86,7 +102,19 @@ impl Node {
     }
 
     fn accepts(&self) -> bool {
-        !self.sim.role.works() || self.busy < self.slots()
+        self.sim.role == Role::Client || self.busy < self.slots()
+    }
+
+    fn alive(&self) -> bool {
+        self.sim.alive() > 0
+    }
+
+    /// Yang boleh menunggu di depan pintu. Untuk yang cuma meneruskan: sepersepuluh detik kerjanya.
+    fn room(&self) -> usize {
+        match self.sim.role.passes() {
+            true => (self.slots() as f32 * self.sim.pace / 10.0).max(1.0) as usize,
+            false => self.sim.room as usize,
+        }
     }
 }
 
@@ -117,6 +145,11 @@ pub enum Level {
 }
 
 impl NodeState {
+    /// Nggak ada satu pun salinannya yang jalan.
+    pub fn dead(&self) -> bool {
+        self.sim.role != Role::Client && self.sim.alive() == 0
+    }
+
     pub fn level(&self) -> Level {
         let turned_away = self.sim.role != Role::Client && self.stats.fail_share() > 0.01;
         let queue = self.sim.role == Role::Queue;
@@ -228,6 +261,14 @@ impl Engine {
             node.sim = *sim;
         }
         self.net = net;
+        // Yang antre di komponen yang mati nggak bakal dilayani.
+        for i in 0..self.nodes.len() {
+            while !self.nodes[i].alive()
+                && let Some(j) = self.nodes[i].waiting.pop_front()
+            {
+                self.reject(j);
+            }
+        }
         (0..self.nodes.len()).for_each(|i| self.refill(i));
         true
     }
@@ -245,28 +286,35 @@ impl Engine {
                 break;
             };
             self.now = e.at;
-            match self.events.pop().unwrap().job {
-                Some(j) => self.proceed(j),
-                None => {
+            match self.events.pop().unwrap().what {
+                What::Go(j) if self.jobs[j].passing => self.pass(j),
+                What::Go(j) => self.proceed(j),
+                What::Arrive => {
                     self.arrive();
                     self.next_arrival();
                 }
+                What::GiveUp(j, stamp) if self.jobs[j].stamp == stamp => {
+                    self.jobs[j].stamp = 0;
+                    self.settle(j, false);
+                }
+                What::GiveUp(..) => {}
+                What::Again { node, born, tries } => self.request(node, born, tries),
             }
         }
         let now = self.now;
         self.nodes.iter_mut().for_each(|n| n.touch(now));
     }
 
-    fn schedule(&mut self, after: f64, job: Option<usize>) {
+    fn schedule(&mut self, after: f64, what: What) {
         self.order += 1;
-        self.events.push(Event { at: self.now + after, order: self.order, job });
+        self.events.push(Event { at: self.now + after, order: self.order, what });
     }
 
     fn next_arrival(&mut self) {
         if !self.sources.is_empty() {
             let gap = -self.rng.unit().ln() / self.load.max(0.1) as f64;
             // Dibatasi supaya beban yang tiba-tiba dinaikkan cepat terasa.
-            self.schedule(gap.min(1.0), None);
+            self.schedule(gap.min(1.0), What::Arrive);
         }
     }
 
@@ -282,26 +330,57 @@ impl Engine {
             pick <= 0.0
         });
         if let Some(i) = found.copied().filter(|_| sum > 0.0) {
-            self.send(i, None, None, true, 0);
+            self.request(i, self.now, 0);
         }
     }
 
-    fn send(&mut self, node: usize, parent: Option<usize>, line: Option<usize>, root: bool, depth: usize) {
+    /// Client mengirim satu request, atau mencobanya lagi.
+    fn request(&mut self, node: usize, born: f64, tries: u32) {
+        let j = self.place(node, None, None, 0);
+        let stamp = self.order + 1;
+        let n = &mut self.nodes[node];
+        let job = &mut self.jobs[j];
+        (job.root, job.born, job.stamp) = (Some(tries), born, stamp);
+        // Client nggak tahu mana yang mati; dia cuma bergiliran.
+        if !n.out.is_empty() {
+            job.plan = vec![n.out[n.turn % n.out.len()]];
+            n.turn += 1;
+        }
+        let patience = n.sim.patience.max(0.01) as f64;
+        self.schedule(patience, What::GiveUp(j, stamp));
+        self.proceed(j);
+    }
+
+    /// Hasil akhir untuk client, atau dicoba lagi dengan jeda yang makin panjang.
+    fn settle(&mut self, j: usize, ok: bool) {
+        let Job { node, born, root: Some(tries), .. } = self.jobs[j] else { return };
+        if !ok && tries < self.nodes[node].sim.retries {
+            let pause = 0.1 * 2f64.powi(tries.min(6) as i32) * (0.5 + self.rng.unit());
+            return self.schedule(pause, What::Again { node, born, tries: tries + 1 });
+        }
+        let (now, ms) = (self.now, (self.now - born) * 1000.0);
+        self.nodes[node].meter.add(now, ms, ok);
+        self.total.add(now, ms, ok);
+    }
+
+    fn place(&mut self, node: usize, parent: Option<usize>, line: Option<usize>, depth: usize) -> usize {
         let job = Job {
             node,
             parent,
             line,
-            root,
+            root: None,
+            stamp: 0,
             depth,
             born: self.now,
             plan: vec![],
             step: 0,
             holds: false,
+            passing: false,
             failed: false,
             rejected: false,
             hit: false,
         };
-        let j = match self.free.pop() {
+        match self.free.pop() {
             Some(j) => {
                 self.jobs[j] = job;
                 j
@@ -310,21 +389,42 @@ impl Engine {
                 self.jobs.push(job);
                 self.jobs.len() - 1
             }
-        };
+        }
+    }
+
+    fn send(&mut self, node: usize, parent: Option<usize>, line: Option<usize>, depth: usize) {
+        let j = self.place(node, parent, line, depth);
         let n = &mut self.nodes[node];
         match n.sim.role {
-            Role::Client | Role::Balancer => {
+            Role::Client => {
                 if !n.out.is_empty() {
                     self.jobs[j].plan = vec![n.out[n.turn % n.out.len()]];
                     n.turn += 1;
                 }
                 self.proceed(j);
             }
+            _ if !n.alive() => self.reject(j),
+            Role::Queue if n.backlog >= n.sim.room => self.reject(j),
+            _ if n.busy < n.slots() => self.start(j),
+            _ if n.waiting.len() < n.room() => n.waiting.push_back(j),
+            _ => self.reject(j),
+        }
+    }
+
+    /// Selesai diteruskan: lepaskan tempatnya, lalu tentukan ke mana perginya.
+    fn pass(&mut self, j: usize) {
+        let i = self.jobs[j].node;
+        let now = self.now;
+        (self.jobs[j].passing, self.jobs[j].holds) = (false, false);
+        let n = &mut self.nodes[i];
+        n.touch(now);
+        n.busy -= 1;
+        match n.sim.role {
             Role::Limiter => {
                 let rate = n.sim.rate.max(0.1) as f64;
                 // Kelonggaran sepersepuluh detik, supaya datang yang nggak rata tetap lolos.
-                n.tokens = (n.tokens + (self.now - n.tokens_at) * rate).min((rate / 10.0).max(1.0));
-                n.tokens_at = self.now;
+                n.tokens = (n.tokens + (now - n.tokens_at) * rate).min((rate / 10.0).max(1.0));
+                n.tokens_at = now;
                 if n.tokens >= 1.0 {
                     n.tokens -= 1.0;
                     self.jobs[j].plan = n.out.clone();
@@ -333,20 +433,30 @@ impl Engine {
                     self.reject(j);
                 }
             }
-            Role::Queue => {
-                if n.backlog < n.sim.room {
-                    n.backlog += 1;
-                    // Pengirimnya langsung lanjut; isinya dikerjakan belakangan.
-                    self.finish(j);
-                    self.pump(node, depth + 1);
-                } else {
-                    self.reject(j);
-                }
+            Role::Queue if n.backlog < n.sim.room => {
+                n.backlog += 1;
+                // Pengirimnya langsung lanjut; isinya dikerjakan belakangan.
+                self.finish(j);
+                self.pump(i, 0);
             }
-            _ if n.busy < n.slots() => self.start(j),
-            _ if n.waiting.len() < n.sim.room as usize => n.waiting.push_back(j),
-            _ => self.reject(j),
+            Role::Queue => self.reject(j),
+            _ => {
+                // Health check: tujuan yang mati dilewati, selama masih ada yang hidup.
+                let (len, turn) = (n.out.len(), n.turn);
+                let spot = |k: &usize| {
+                    let line = &self.lines[self.nodes[i].out[(turn + k) % len]];
+                    line.to.iter().any(|t| self.nodes[*t].alive())
+                };
+                if len > 0 {
+                    let turn = turn + (0..len).find(spot).unwrap_or(0);
+                    let n = &mut self.nodes[i];
+                    self.jobs[j].plan = vec![n.out[turn % len]];
+                    n.turn = turn + 1;
+                }
+                self.proceed(j);
+            }
         }
+        self.refill(i);
     }
 
     fn reject(&mut self, j: usize) {
@@ -363,11 +473,16 @@ impl Engine {
         n.touch(now);
         n.busy += 1;
         let job = &mut self.jobs[j];
+        if n.sim.role.passes() {
+            (job.holds, job.passing) = (true, true);
+            let seconds = 1.0 / n.sim.pace.max(0.1) as f64;
+            return self.schedule(seconds, What::Go(j));
+        }
         (job.holds, job.hit) = (true, hit);
         job.plan = if hit { vec![] } else { n.out.clone() };
         // Kebanyakan dekat rata-rata, sesekali jauh lebih lama.
         let ms = n.sim.ms as f64 * -(self.rng.unit() * self.rng.unit()).ln() / 2.0;
-        self.schedule(ms / 1000.0, Some(j));
+        self.schedule(ms / 1000.0, What::Go(j));
     }
 
     /// Lanjut ke panggilan berikutnya, atau selesai kalau sudah habis.
@@ -379,14 +494,18 @@ impl Engine {
             job.step += 1;
             let (hit, depth) = (job.hit, job.depth);
             let line = &self.lines[l];
-            let to = line.to[line.turn % line.to.len()];
+            // Yang mati dilewati, selama masih ada penggantinya.
+            let n = line.to.len();
+            let spot = |k: &usize| self.nodes[line.to[(line.turn + k) % n]].alive();
+            let turn = line.turn + (0..n).find(spot).unwrap_or(0);
+            let to = line.to[turn % n];
             // Sudah ketemu di cache, jadi database-nya nggak perlu ditanya.
             let known = hit && self.nodes[to].sim.role == Role::Database;
             if known || depth >= DEEPEST || self.is_caller(j, to) {
                 continue;
             }
-            self.lines[l].turn += 1;
-            return self.send(to, Some(j), Some(l), false, depth + 1);
+            self.lines[l].turn = turn + 1;
+            return self.send(to, Some(j), Some(l), depth + 1);
         }
     }
 
@@ -403,13 +522,23 @@ impl Engine {
     }
 
     fn finish(&mut self, j: usize) {
-        let Job { node, parent, line, root, holds, failed, rejected, hit, born, .. } = self.jobs[j];
+        let Job { node, parent, line, root, stamp, holds, failed, rejected, hit, born, .. } = self.jobs[j];
         self.free.push(j);
+        self.jobs[j].stamp = 0;
+        if root.is_some() {
+            // Tanpa stempel berarti client-nya sudah keburu pergi.
+            if stamp != 0 {
+                self.settle(j, !failed);
+            }
+            return;
+        }
         let (now, ms) = (self.now, (self.now - born) * 1000.0);
         let n = &mut self.nodes[node];
         // Komponen cuma disalahkan untuk yang ditolaknya sendiri; client merasakan semuanya.
         let ok = if n.sim.role == Role::Client { !failed } else { !rejected };
         n.meter.add(now, ms, ok);
+        // Cache yang gagal dianggap nggak ketemu: pemanggilnya lanjut bertanya ke database.
+        let harmless = n.sim.role == Role::Cache && n.out.is_empty();
         if let Some(l) = line {
             self.lines[l].meter.add(now, ms, !failed);
         }
@@ -420,11 +549,10 @@ impl Engine {
         }
         match parent {
             Some(p) => {
-                self.jobs[p].failed |= failed;
+                self.jobs[p].failed |= failed && !harmless;
                 self.jobs[p].hit |= hit && self.nodes[node].sim.role == Role::Cache;
                 self.proceed(p);
             }
-            None if root => self.total.add(now, ms, !failed),
             None => self.lost.add(now, ms, !failed),
         }
     }
@@ -443,7 +571,7 @@ impl Engine {
     /// Serahkan isi queue `q` ke penerima yang masih punya tempat.
     fn pump(&mut self, q: usize, depth: usize) {
         // Dua queue yang saling mengisi jangan sampai berputar selamanya di satu saat.
-        if self.nodes[q].pumping || depth >= DEEPEST {
+        if self.nodes[q].pumping || !self.nodes[q].alive() || depth >= DEEPEST {
             return;
         }
         self.nodes[q].pumping = true;
@@ -459,7 +587,7 @@ impl Engine {
             self.nodes[q].turn += 1;
             self.lines[l].turn += 1;
             self.nodes[q].backlog -= 1;
-            self.send(to, None, Some(l), false, depth + 1);
+            self.send(to, None, Some(l), depth + 1);
         }
         self.nodes[q].pumping = false;
     }
@@ -478,7 +606,8 @@ impl Engine {
     pub fn nodes(&self) -> impl Iterator<Item = (Id, NodeState)> {
         self.nodes.iter().map(|n| {
             let stats = n.meter.stats(self.now);
-            let busy = if n.sim.role.works() { (stats.slots / n.slots() as f32).min(1.0) } else { 0.0 };
+            let has_limit = n.sim.role != Role::Client && n.alive();
+            let busy = if has_limit { (stats.slots / n.slots() as f32).min(1.0) } else { 0.0 };
             let waiting = n.waiting.len() as u32 + n.backlog;
             let behind = waiting > 0 || n.feeders.iter().any(|q| self.nodes[*q].backlog > 0);
             (n.id, NodeState { sim: n.sim, stats, busy, waiting, behind })
@@ -495,6 +624,16 @@ impl Engine {
             sum.p99 = sum.p99.max(s.p99);
         }
         out
+    }
+
+    /// Banyak yang gagal, padahal nggak ada yang penuh: jawabannya datang setelah client menyerah.
+    /// Yang paling sibuk biasanya yang paling lama.
+    pub fn too_slow(&self) -> Option<Id> {
+        if self.culprit().is_some() || self.total().fail_share() <= 0.01 {
+            return None;
+        }
+        let busiest = self.nodes().filter(|n| n.1.sim.role != Role::Client);
+        busiest.max_by(|a, b| a.1.busy.total_cmp(&b.1.busy)).map(|n| n.0)
     }
 
     /// Komponen yang menahan semuanya: penuh, padahal yang dipanggilnya masih longgar.

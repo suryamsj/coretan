@@ -18,7 +18,7 @@ fn strained(net: &Network, load: f32) -> Option<Id> {
     while e.now < TRIAL {
         e.advance(TRIAL - e.now);
     }
-    e.culprit()
+    e.culprit().or_else(|| e.too_slow())
 }
 
 /// Naikkan dua kali lipat sampai ada yang menyerah, lalu persempit di antaranya.

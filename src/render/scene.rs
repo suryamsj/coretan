@@ -153,8 +153,8 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
                     _ => text_prims(ctx, &mut out, st, &e.text, area, Align2::CENTER_CENTER, area.width()),
                 };
             }
-            if copies > 1 {
-                bounds = bounds.union(copies_badge(ctx, &mut out, st, *rect, copies));
+            if let Some(sim) = Sim::set_on(e).filter(|s| s.copies > 1 || s.down > 0) {
+                bounds = bounds.union(copies_badge(ctx, &mut out, st, *rect, &sim));
             }
         }
         Kind::Draw { pts } => {
@@ -260,12 +260,16 @@ fn copies_behind(out: &mut Vec<Prim>, e: &Element, shape: ShapeKind, rect: Rect,
     rect.union(rect.translate(COPY_STEP * behind as f32))
 }
 
-/// Jumlah salinan, di pojok kanan atas shape.
-fn copies_badge(ctx: &Context, out: &mut Vec<Prim>, st: &Style, rect: Rect, copies: u32) -> Rect {
+/// Jumlah salinan di pojok kanan atas shape. Kalau ada yang mati: yang hidup dari semuanya.
+fn copies_badge(ctx: &Context, out: &mut Vec<Prim>, st: &Style, rect: Rect, sim: &Sim) -> Rect {
     let small = Style { font_size: 13.0, font: Font::Sans, text: None, ..st.clone() };
-    let text = format!("×{copies}");
+    let text = match sim.down {
+        0 => format!("×{}", sim.copies),
+        _ => format!("{}/{}", sim.alive(), sim.copies),
+    };
     let size = vec2(text_width(ctx, &small, &text) + 12.0, 19.0);
-    let r = Rect::from_center_size(rect.right_top(), size);
+    // Sedikit di atas tepinya, supaya nggak tercoret garis penanda simulasi.
+    let r = Rect::from_min_size(rect.right_top() - vec2(10.0, size.y + 3.0), size);
     let pill = ShapeKind::Terminator.strokes(r, 0.0).remove(0).pts;
     out.push(Prim::fill(pill.clone(), Paint::Paper));
     out.push(Prim::Stroke { pts: pill, closed: true, width: 1.25, color: st.stroke });

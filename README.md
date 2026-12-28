@@ -49,6 +49,10 @@ balik CDN, dan pelacakan perjalanan. Titik lemahnya beda-beda.
 - Tombol "Find the limit" nyari beban tertinggi yang masih kuat, dan komponen yang pertama nyerah.
 - Klik satu komponen, terus di tab **Simulation** atur peran, jumlah salinan, slot, waktu kerja, atau isi cache-nya. Hasilnya
   langsung kelihatan, simulasinya nggak perlu diulang.
+- Load balancer, rate limiter, dan antrean juga punya salinan dan batas per detik, jadi bisa ikut kewalahan.
+- Matiin beberapa salinan lewat **Down** buat lihat efeknya: load balancer ngelewatin yang mati, dan cache yang mati
+  bikin semuanya jatuh ke database.
+- Client bisa menyerah kalau kelamaan nunggu, dan nyoba lagi. Pas sistemnya udah penuh, itu malah nambah beban.
 - Komponen yang salinannya lebih dari satu digambar bertumpuk, lengkap dengan jumlahnya. Ikut ke hasil export.
 - Perannya ditebak dari logo, nama, dan bentuknya. Yang tebakannya salah tinggal diganti.
 

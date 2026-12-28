@@ -4,6 +4,7 @@ use crate::command::Command;
 use crate::domain::brand::{BRANDS, Brand};
 use crate::domain::sim::{Engine, Level, Link, Network, NodeState, Role, Sim, limit};
 use crate::lang::{self, Lang};
+use crate::render::scene::{Paint, Prim};
 use crate::templates;
 
 /// Jaringan dari daftar komponen dan panah `(dari, ke)`. Id komponen = urutannya.
@@ -95,6 +96,95 @@ fn balancer_shares_and_limiter_holds_back() {
     let e = run(net(&[d(Role::Client), d(Role::Limiter), d(Role::Service)], &CHAIN), 400.0, 10.0);
     near(e.total().done, 100.0, 0.1);
     near(e.total().failed, 300.0, 0.15);
+}
+
+/// Yang cuma meneruskan juga punya batas, dan salinannya menaikkannya.
+#[test]
+fn passing_on_has_a_limit_too() {
+    let fast = Sim { slots: 1000, ..d(Role::Service) };
+    let small = |role: Role, copies| Sim { copies, pace: 100.0, rate: 1000.0, ..d(role) };
+    for role in [Role::Balancer, Role::Limiter, Role::Queue] {
+        let e = run(net(&[d(Role::Client), small(role, 1), fast], &CHAIN), 250.0, 15.0);
+        near(e.total().done, 100.0, 0.1);
+        assert_eq!(e.culprit(), Some(1), "{role:?}");
+        let e = run(net(&[d(Role::Client), small(role, 4), fast], &CHAIN), 250.0, 15.0);
+        near(e.total().done, 250.0, 0.15);
+        assert_eq!(e.culprit(), None, "{role:?}");
+        near(state(&e, 1).busy, 0.625, 0.15);
+    }
+    // Batas rate limiter dipakai bersama: salinan lebih banyak nggak melonggarkannya.
+    let shared = Sim { copies: 5, ..d(Role::Limiter) };
+    let e = run(net(&[d(Role::Client), shared, fast], &CHAIN), 400.0, 10.0);
+    near(e.total().done, 100.0, 0.1);
+}
+
+#[test]
+fn broken_copies_are_worked_around() {
+    let dead = |role: Role| Sim { down: 1, ..d(role) };
+    // Load balancer melewati yang mati, dan sisanya dibagi rata.
+    let parts = [d(Role::Client), d(Role::Balancer), dead(Role::Service), d(Role::Service), d(Role::Service)];
+    let e = run(net(&parts, &[(0, 1), (1, 2), (1, 3), (1, 4)]), 200.0, 10.0);
+    assert_eq!((e.total().failed, state(&e, 2).stats.done), (0.0, 0.0));
+    near(state(&e, 3).stats.done, 100.0, 0.2);
+    near(state(&e, 4).stats.done, 100.0, 0.2);
+
+    // Cache mati: semuanya jatuh ke database, yang tadinya cuma kebagian seperlima.
+    let links = [(0, 1), (1, 2), (1, 3)];
+    let parts = [d(Role::Client), d(Role::Service), dead(Role::Cache), d(Role::Database)];
+    let e = run(net(&parts, &links), 100.0, 10.0);
+    assert_eq!(e.total().failed, 0.0);
+    near(state(&e, 3).stats.done, 100.0, 0.2);
+
+    // Database mati selagi jalan: semua gagal dan dia yang ditunjuk; dihidupkan lagi, pulih.
+    let mut parts = [d(Role::Client), d(Role::Service), d(Role::Database)];
+    let mut e = run(net(&parts, &CHAIN), 100.0, 5.0);
+    parts[2].down = 1;
+    e.follow(net(&parts, &CHAIN));
+    (0..100).for_each(|_| e.advance(0.05));
+    assert_eq!((e.total().done, e.culprit()), (0.0, Some(2)));
+    parts[2].down = 0;
+    e.follow(net(&parts, &CHAIN));
+    (0..100).for_each(|_| e.advance(0.05));
+    near(e.total().done, 100.0, 0.2);
+    assert_eq!(e.culprit(), None);
+
+    // Worker mati: pesannya tersimpan di queue, bukan hilang.
+    let parts = [d(Role::Client), d(Role::Queue), dead(Role::Worker)];
+    let e = run(net(&parts, &CHAIN), 50.0, 10.0);
+    assert_eq!((e.total().failed, e.lost()), (0.0, 0.0));
+    near(state(&e, 1).waiting as f32, 500.0, 0.2);
+}
+
+#[test]
+fn clients_give_up_and_try_again() {
+    // Kerjanya sedetik, sabarnya setengah detik: hampir semuanya terlambat walau servernya longgar.
+    let slow = Sim { slots: 1000, ms: 1000.0, ..d(Role::Service) };
+    let hasty = Sim { patience: 0.2, ..d(Role::Client) };
+    let e = run(net(&[hasty, slow], &[(0, 1)]), 100.0, 10.0);
+    assert!(e.total().fail_share() > 0.8);
+    assert_eq!((e.culprit(), e.too_slow()), (None, Some(1)));
+
+    // Satu dari dua server mati tanpa load balancer: separuh gagal, dan mencoba lagi menutupinya.
+    let parts =
+        |retries| [Sim { retries, ..d(Role::Client) }, Sim { down: 1, ..d(Role::Service) }, d(Role::Service)];
+    let links = [(0, 1), (0, 2)];
+    near(run(net(&parts(0), &links), 100.0, 10.0).total().fail_share(), 0.5, 0.1);
+    assert!(run(net(&parts(4), &links), 100.0, 10.0).total().fail_share() < 0.12);
+
+    // Saat database sudah penuh, mencoba lagi cuma menambah beban.
+    let tries = |retries| {
+        let parts = [Sim { retries, ..d(Role::Client) }, d(Role::Service), d(Role::Database)];
+        let s = state(&run(net(&parts, &CHAIN), 400.0, 15.0), 1).stats;
+        s.done + s.failed
+    };
+    assert!(tries(3) > tries(0) * 1.5, "{} {}", tries(3), tries(0));
+}
+
+/// File yang disimpan sebelum ada salinan mati dan percobaan ulang tetap kebaca.
+#[test]
+fn older_settings_still_open() {
+    let old = r#"{"role":"Balancer","copies":1,"slots":1,"ms":0.0,"hit":0.8,"room":0,"rate":50.0}"#;
+    assert_eq!(serde_json::from_str::<Sim>(old).unwrap(), Role::Balancer.defaults());
 }
 
 /// Panah melingkar dan queue yang saling mengisi nggak bikin mesinnya macet.
@@ -189,8 +279,9 @@ fn copies_look_stacked() {
             "Catalog API" => e.style.fill = None,
             "Orders API" => e.style.sketch = 1,
             "Email worker" => e.style.width = 0.0,
-            // Antrean nggak punya salinan, jadi tetap satu.
-            "RabbitMQ" => e.sim = Some(Sim { copies: 5, ..Role::Queue.defaults() }),
+            "RabbitMQ" => e.sim = Some(Sim { copies: 3, down: 1, ..Role::Queue.defaults() }),
+            // Client nggak punya salinan, jadi tetap satu.
+            "Shoppers" => e.sim = Some(Sim { copies: 5, ..Role::Client.defaults() }),
             _ => {}
         }
     }
@@ -202,14 +293,41 @@ fn copies_look_stacked() {
         let shown = h.state().editor.scene.get(e.id).unwrap().bounds;
         e.shape().unwrap().1.min.y - shown.min.y
     };
-    assert!(extra(&h, "RabbitMQ") < 1.0);
+    assert!(extra(&h, "Shoppers") < 1.0);
+    assert!(extra(&h, "RabbitMQ") > 5.0);
     assert!(extra(&h, "Catalog API") > 5.0);
-    assert!(extra(&h, "PostgreSQL") > extra(&h, "Orders API"));
+    // Alas kertas: satu per lembar, ditambah satu untuk lencananya. Yang mengintip paling banyak tiga.
+    let sheets = |text: &str| {
+        let shown = h.state().editor.scene.get(by_text(&h, text)).unwrap();
+        let paper = |p: &&Prim| matches!(p, Prim::Fill { paint: Paint::Paper, .. });
+        shown.prims.iter().filter(paper).count()
+    };
+    assert_eq!(["Catalog API", "Orders API", "PostgreSQL"].map(sheets), [3, 4, 5]);
     shot(&mut h, "copies.png");
     h.state_mut().queue.push(Command::Simulate);
     h.state_mut().queue.push(Command::DarkMode);
     h.run_steps(120);
     shot(&mut h, "copies-simulating.png");
+
+    // Ada yang mati: kartunya bilang begitu, dan panelnya punya pengaturannya.
+    let (api, proxy) = (by_text(&h, "Catalog API"), by_text(&h, "NGINX"));
+    let kill = |h: &mut H, id: Id, copies: u32, down: u32| {
+        let e = h.state_mut().editor.get_mut(id).unwrap();
+        e.sim = Some(Sim { copies, down, ..Sim::of(e).unwrap() });
+    };
+    kill(&mut h, api, 2, 2);
+    kill(&mut h, proxy, 2, 1);
+    h.state_mut().queue.push(Command::DarkMode);
+    h.state_mut().editor.selection = vec![proxy];
+    h.run_steps(300);
+    assert_eq!(h.state().sim.as_ref().unwrap().engine.total().failed, 0.0);
+    assert!(h.query_all_by_label("Handles").count() > 0);
+    shot(&mut h, "broken.png");
+    h.state_mut().editor.selection = vec![by_text(&h, "Shoppers")];
+    kill(&mut h, proxy, 2, 2);
+    h.run_steps(300);
+    assert!(h.query_all_by_label("Retries").count() > 0);
+    shot(&mut h, "broken-client.png");
 }
 
 #[test]

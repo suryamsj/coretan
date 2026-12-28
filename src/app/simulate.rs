@@ -91,9 +91,9 @@ impl Run {
 /// Seberapa penuh, 0..1. `None` untuk yang nggak punya batas.
 fn gauge(s: &NodeState) -> Option<f32> {
     match s.sim.role {
-        Role::Queue => Some((s.waiting as f32 / s.sim.room.max(1) as f32).min(1.0)),
-        r if r.works() => Some(s.busy),
-        _ => None,
+        Role::Client => None,
+        Role::Queue => Some((s.waiting as f32 / s.sim.room.max(1) as f32).clamp(s.busy, 1.0)),
+        _ => Some(s.busy),
     }
 }
 
@@ -159,11 +159,13 @@ fn card_spot(of: Rect, size: Vec2, gap: f32, taken: &[Rect]) -> Rect {
 }
 
 fn paint_card(p: &Painter, t: &Theme, r: Rect, k: f32, s: &NodeState, trend: Option<&VecDeque<f32>>) {
-    let ink = level_color(s.level(), t);
+    let level = if s.dead() { Level::Full } else { s.level() };
+    let ink = level_color(level, t);
     p.rect(r, 7.0 * k, t.panel, Stroke::new(1.0, t.line), StrokeKind::Inside);
     let inner = r.shrink2(vec2(8.0, 6.0) * k);
     let font = |size: f32| FontId::proportional(size * k);
     let main = match (s.sim.role, gauge(s)) {
+        _ if s.dead() => tr("Down").to_owned(),
         (Role::Queue, _) => trf("{} waiting", &[&s.waiting]),
         (_, Some(g)) => trf("{}% busy", &[&format!("{:.0}", g * 100.0)]),
         _ => trf("{}/s", &[&count(s.stats.done)]),
@@ -281,9 +283,10 @@ impl App {
             ed.elems().iter().filter(|e| Sim::of(e).is_some()).map(|e| v.rect(ed.box_of(e))).collect();
         for (id, s) in &run.nodes {
             let (Some(e), Some(c)) = (ed.get(*id), ed.scene.get(*id)) else { continue };
-            if let Some(g) = e.geo().filter(|_| s.level() > Level::Fine) {
+            if let Some(g) = e.geo().filter(|_| s.dead() || s.level() > Level::Fine) {
                 let pts = g.outline().iter().map(|q| v.to_screen(*q)).collect();
-                p.add(Shape::closed_line(pts, Stroke::new(3.0 * k, level_color(s.level(), t))));
+                let level = if s.dead() { Level::Full } else { s.level() };
+                p.add(Shape::closed_line(pts, Stroke::new(3.0 * k, level_color(level, t))));
             }
             let bounds = v.rect(c.bounds);
             let card = card_spot(bounds, CARD * k, 7.0 * k, &taken);
@@ -403,9 +406,18 @@ impl App {
                 r.on_hover_text(tr(tip));
             })
         };
-        if s.role.works() {
+        if s.role != Role::Client {
             let copies = DragValue::new(&mut s.copies).range(1..=1000).speed(0.05);
-            number(ui, "Copies", "How many of it are running", copies);
+            number(ui, "Copies", "How many of it there are", copies);
+            let down = DragValue::new(&mut s.down).range(0..=s.copies).speed(0.05);
+            number(ui, "Down", "How many copies are broken right now", down);
+            s.down = s.down.min(s.copies);
+        }
+        if s.role.passes() {
+            let pace = DragValue::new(&mut s.pace).range(1.0..=1_000_000.0).speed(10.0).max_decimals(0);
+            number(ui, "Handles", "Requests one copy can pass on per second", pace.suffix(tr("/s")));
+        }
+        if s.role.works() {
             let slots = DragValue::new(&mut s.slots).range(1..=10_000).speed(0.1);
             number(ui, "Slots", "How much one copy can work on at the same time", slots);
             let ms = DragValue::new(&mut s.ms).range(0.1..=60_000.0).speed(0.5).max_decimals(1);
@@ -423,11 +435,20 @@ impl App {
         }
         if s.role == Role::Limiter {
             let rate = DragValue::new(&mut s.rate).range(1.0..=100_000.0).speed(1.0).max_decimals(0);
-            number(ui, "Lets in", "Requests let through per second", rate.suffix(tr("/s")));
+            number(
+                ui,
+                "Lets in",
+                "Requests let through per second, by all copies together",
+                rate.suffix(tr("/s")),
+            );
         }
         if s.role == Role::Client {
             let rate = DragValue::new(&mut s.rate).range(0.0..=1000.0).speed(0.5).max_decimals(0);
             number(ui, "Share", "How much of the load this client sends, compared to the others", rate);
+            let patience = DragValue::new(&mut s.patience).range(0.1..=600.0).speed(0.05).max_decimals(1);
+            number(ui, "Waits", "Seconds before it gives up on an answer", patience.suffix(tr(" s")));
+            let retries = DragValue::new(&mut s.retries).range(0..=10).speed(0.05);
+            number(ui, "Retries", "How many times it tries again after a failure", retries);
         }
         if let Some(c) = s.capacity() {
             ui.add_space(4.0);
@@ -474,14 +495,23 @@ fn verdict(ed: &Editor, run: &Run) -> (String, Option<Id>) {
     }
     if let Some((id, s)) = run.engine.culprit().and_then(|id| Some((id, run.state(id)?))) {
         let text = match s.sim.role {
+            _ if s.dead() => trf("{} is down. Bring a copy back.", &[&called(id)]),
+            r if r.passes() && s.busy > 0.97 => trf("{} can't keep up. Add copies.", &[&called(id)]),
             Role::Limiter => trf("{} is turning requests away on purpose.", &[&called(id)]),
             Role::Queue => trf("{} fills up faster than it empties. Add workers.", &[&called(id)]),
             _ => trf("{} is the bottleneck. Add copies or slots, or make it faster.", &[&called(id)]),
         };
         return (text, Some(id));
     }
-    let busiest =
-        run.nodes.iter().filter(|n| n.1.sim.role.works()).max_by(|a, b| a.1.busy.total_cmp(&b.1.busy));
+    if let Some(id) = run.engine.too_slow() {
+        let text = "Answers come after the client gives up. {} is the busiest.";
+        return (trf(text, &[&called(id)]), Some(id));
+    }
+    let busiest = run
+        .nodes
+        .iter()
+        .filter(|n| n.1.sim.role != Role::Client)
+        .max_by(|a, b| a.1.busy.total_cmp(&b.1.busy));
     match busiest.filter(|n| n.1.level() == Level::Busy) {
         Some((id, _)) => (trf("Keeping up. {} is the busiest.", &[&called(*id)]), Some(*id)),
         None => (tr("Keeping up. Raise the load to see what gives first.").into(), None),
