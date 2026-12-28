@@ -1,8 +1,9 @@
 //! Element -> daftar primitif gambar. Dipakai bareng oleh kanvas egui dan export SVG,
 //! jadi hasil export selalu sama persis dengan yang di layar.
-use crate::geom::{self, Path};
+use crate::geom::{self, Geo, Path};
+use crate::images::Textures;
 use crate::model::*;
-use egui::epaint::{Mesh, PathShape, PathStroke};
+use egui::epaint::{Mesh, PathShape, PathStroke, TextShape};
 use egui::text::LayoutJob;
 use egui::{Align2, Color32, Context, FontFamily, FontId, Painter, Pos2, Rect, Shape, Vec2, pos2, vec2};
 use std::collections::HashMap;
@@ -18,6 +19,8 @@ pub enum Paint {
 
 pub enum Prim {
     Fill { pts: Vec<Pos2>, tris: Vec<u32>, paint: Paint },
+    /// `rect` belum diputar; rotasinya ikut `Cached::rot`.
+    Image { key: String, rect: Rect },
     Stroke { pts: Vec<Pos2>, closed: bool, width: f32, color: Rgb },
     /// `x` adalah kiri atau tengah baris, tergantung `center`.
     Text { line: String, x: f32, top: f32, baseline: f32, center: bool, size: f32, font: Font, color: Rgb },
@@ -85,6 +88,9 @@ fn rough_curve(rng: &mut Rng, pts: &[Pos2], closed: bool, amp: f32) -> Vec<Pos2>
 }
 
 fn stroke_path(out: &mut Vec<Prim>, rng: &mut Rng, st: &Style, path: &Path) {
+    if st.width <= 0.0 {
+        return;
+    }
     let amp = [0.0, 1.5, 3.2][st.sketch.min(2) as usize];
     let mut lines: Vec<(Vec<Pos2>, bool)> = vec![];
     if st.sketch == 0 {
@@ -225,14 +231,14 @@ fn text_prims(
             center,
             size: st.font_size,
             font: st.font,
-            color: st.stroke,
+            color: st.text.unwrap_or(st.stroke),
         });
     }
     let left = if center { x - g.size().x / 2.0 } else { x };
     Rect::from_min_size(pos2(left, top), g.size())
 }
 
-type Target = Option<(ShapeKind, Rect)>;
+type Target = Option<Geo>;
 
 pub struct Cached {
     elem: Element,
@@ -242,7 +248,10 @@ pub struct Cached {
     pub path: Vec<Pos2>,
     pub prims: Vec<Prim>,
     pub bounds: Rect,
+    /// Dalam koordinat lokal (sebelum rotasi).
     pub label: Rect,
+    /// Sudut dan poros untuk `Prim::Text`; prim lain titiknya sudah diputar.
+    pub rot: (f32, Pos2),
 }
 
 pub fn title_height(st: &Style) -> f32 {
@@ -270,6 +279,9 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target) -> Cached {
                     }
                 }
             }
+            if let Some(key) = &e.image {
+                out.push(Prim::Image { key: key.clone(), rect: *rect });
+            }
             for p in &paths {
                 stroke_path(&mut out, &mut rng, st, p);
             }
@@ -290,7 +302,7 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target) -> Cached {
                         text_prims(ctx, &mut out, st, body, body_area, Align2::LEFT_TOP, body_area.width());
                         *rect
                     }
-                    ShapeKind::Actor => {
+                    ShapeKind::Actor | ShapeKind::Image => {
                         text_prims(ctx, &mut out, st, &e.text, area, Align2::CENTER_TOP, area.width())
                     }
                     _ => text_prims(ctx, &mut out, st, &e.text, area, Align2::CENTER_CENTER, area.width()),
@@ -335,7 +347,16 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target) -> Cached {
     if label.is_positive() {
         bounds = bounds.union(label);
     }
-    Cached { elem: e.clone(), sa, sb, path, prims: out, bounds, label }
+    let rot = (e.angle, e.shape().map_or(Pos2::ZERO, |s| s.1.center()));
+    if let Some(g) = e.geo().filter(|g| g.angle != 0.0) {
+        for p in &mut out {
+            if let Prim::Fill { pts, .. } | Prim::Stroke { pts, .. } = p {
+                pts.iter_mut().for_each(|q| *q = g.place(*q));
+            }
+        }
+        bounds = geom::rotated_aabb(bounds, rot.1, rot.0);
+    }
+    Cached { elem: e.clone(), sa, sb, path, prims: out, bounds, label, rot }
 }
 
 #[derive(Default)]
@@ -350,8 +371,7 @@ impl Scene {
 
     /// Bangun ulang hanya elemen yang berubah (atau yang shape tempelannya berubah).
     pub fn update(&mut self, ctx: &Context, elems: &[Element]) {
-        let shapes: HashMap<Id, (ShapeKind, Rect)> =
-            elems.iter().filter_map(|e| Some((e.id, e.shape()?))).collect();
+        let shapes: HashMap<Id, Geo> = elems.iter().filter_map(|e| Some((e.id, e.geo()?))).collect();
         self.map.retain(|id, _| elems.iter().any(|e| e.id == *id));
         for e in elems {
             let find = |end: &End| end.bind.and_then(|b| shapes.get(&b.id).copied());
@@ -404,8 +424,8 @@ impl View {
     }
 }
 
-pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_text: bool, fade: f32) {
-    let alpha = c.elem.style.opacity * fade;
+pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_text: bool, tex: &Textures) {
+    let alpha = c.elem.style.opacity;
     let col = |rgb: Rgb| themed(rgb, dark).gamma_multiply(alpha);
     for prim in &c.prims {
         match prim {
@@ -421,6 +441,26 @@ pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_
                 m.indices = tris.clone();
                 p.add(Shape::mesh(m));
             }
+            Prim::Image { rect, key } => {
+                let g = Geo { kind: ShapeKind::Image, rect: *rect, angle: c.rot.0 };
+                let pts: Vec<Pos2> = g.outline().iter().map(|q| v.to_screen(*q)).collect();
+                if let Some(t) = tex.get(key) {
+                    let mut m = Mesh::with_texture(t.id());
+                    let uv = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+                    for (pos, uv) in pts.into_iter().zip(uv) {
+                        let color = Color32::WHITE.gamma_multiply(alpha);
+                        m.vertices.push(egui::epaint::Vertex { pos, uv: uv.into(), color });
+                    }
+                    m.indices = vec![0, 1, 2, 0, 2, 3];
+                    p.add(Shape::mesh(m));
+                } else {
+                    // Gambar rusak atau hilang: kotak silang, jangan diam-diam kosong.
+                    let s = egui::Stroke::new(1.0, col([134, 142, 150]));
+                    p.line_segment([pts[0], pts[2]], s);
+                    p.line_segment([pts[1], pts[3]], s);
+                    p.add(Shape::closed_line(pts, s));
+                }
+            }
             Prim::Stroke { pts, closed, width, color } => {
                 p.add(PathShape {
                     points: pts.iter().map(|q| v.to_screen(*q)).collect(),
@@ -432,9 +472,15 @@ pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_
             Prim::Text { line, x, top, center, size, font, color, .. } => {
                 let px = size * v.zoom;
                 if !skip_text && px > 2.0 {
-                    let align = if *center { Align2::CENTER_TOP } else { Align2::LEFT_TOP };
                     let id = FontId::new(px, family(*font));
-                    p.text(v.to_screen(pos2(*x, *top)), align, line, id, col(*color));
+                    let g = p.layout_no_wrap(line.clone(), id, col(*color));
+                    let mut at = v.to_screen(pos2(*x, *top));
+                    if *center {
+                        at.x -= g.size().x / 2.0;
+                    }
+                    let (angle, pivot) = (c.rot.0, v.to_screen(c.rot.1));
+                    let at = pivot + egui::emath::Rot2::from_angle(angle) * (at - pivot);
+                    p.add(TextShape::new(at, g, col(*color)).with_angle(angle));
                 }
             }
         }

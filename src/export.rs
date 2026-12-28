@@ -1,5 +1,6 @@
 //! Export SVG (teks tetap teks) dan PNG (SVG yang sama dirender resvg).
 use crate::fonts::Fonts;
+use crate::images::{Images, data_url};
 use crate::model::{Element, Font, Rgb};
 use crate::scene::{Paint, Prim, Scene};
 use egui::{Pos2, Rect};
@@ -71,7 +72,7 @@ impl Exporter {
     }
 
     /// `None` kalau nggak ada yang bisa diexport.
-    pub fn svg(&self, elems: &[&Element], scene: &Scene, opt: &Options) -> Option<(String, Rect)> {
+    pub fn svg(&self, elems: &[&Element], scene: &Scene, images: &Images, opt: &Options) -> Option<(String, Rect)> {
         let r = elems
             .iter()
             .filter_map(|e| Some(scene.get(e.id)?.bounds.expand(e.style.width + 6.0)))
@@ -90,6 +91,12 @@ impl Exporter {
         }
         for e in elems {
             let Some(c) = scene.get(e.id) else { continue };
+            let turn = if c.rot.0 == 0.0 {
+                String::new()
+            } else {
+                let (a, p) = (c.rot.0.to_degrees(), c.rot.1);
+                format!(" transform=\"rotate({a:.3} {:.2} {:.2})\"", p.x, p.y)
+            };
             let _ = writeln!(s, "<g opacity=\"{:.2}\">", e.style.opacity);
             for p in &c.prims {
                 let _ = match p {
@@ -100,6 +107,14 @@ impl Exporter {
                         };
                         writeln!(s, "<path d=\"{}\" fill=\"{fill}\"/>", d(pts, true))
                     }
+                    Prim::Image { key, rect } => match images.get(key) {
+                        Some(b) => writeln!(
+                            s,
+                            "<image{turn} x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" preserveAspectRatio=\"none\" href=\"{}\"/>",
+                            rect.min.x, rect.min.y, rect.width(), rect.height(), data_url(b)
+                        ),
+                        None => Ok(()),
+                    },
                     Prim::Stroke { pts, closed, width, color } => writeln!(
                         s,
                         "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{width:.2}\"/>",
@@ -111,7 +126,7 @@ impl Exporter {
                         let generic = ["cursive", "sans-serif", "monospace"][*font as usize];
                         writeln!(
                             s,
-                            "<text xml:space=\"preserve\" x=\"{x:.2}\" y=\"{baseline:.2}\" text-anchor=\"{}\" font-family=\"'{}', {generic}\" font-weight=\"{}\" font-size=\"{size}\" fill=\"{}\">{}</text>",
+                            "<text{turn} xml:space=\"preserve\" x=\"{x:.2}\" y=\"{baseline:.2}\" text-anchor=\"{}\" font-family=\"'{}', {generic}\" font-weight=\"{}\" font-size=\"{size}\" fill=\"{}\">{}</text>",
                             if *center { "middle" } else { "start" },
                             esc(&f.family),
                             f.weight,

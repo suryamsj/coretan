@@ -398,7 +398,7 @@ impl App {
     fn palette(&mut self, ui: &mut Ui, t: &Theme) {
         heading(ui, "Shapes", t);
         egui::Grid::new("shapes").spacing(vec2(3.0, 3.0)).show(ui, |ui| {
-            for (i, k) in ShapeKind::ALL.iter().filter(|k| **k != ShapeKind::Text).enumerate() {
+            for (i, k) in ShapeKind::ALL.iter().filter(|k| !matches!(k, ShapeKind::Text | ShapeKind::Image)).enumerate() {
                 let key = match k {
                     ShapeKind::Rounded => "R",
                     ShapeKind::Ellipse => "O",
@@ -418,7 +418,11 @@ impl App {
                 }
             }
         });
-        ui.add_space(8.0);
+        ui.add_space(4.0);
+        if ui.button("Add image...").on_hover_text("Or drop or paste one onto the canvas  (I)").clicked() {
+            self.pick_images();
+        }
+        ui.add_space(4.0);
         ui.label(RichText::new("Drag onto the canvas, or click one and draw.").size(12.0).color(t.muted));
     }
 
@@ -427,9 +431,10 @@ impl App {
         let cur = sel.first().map_or(self.style.clone(), |e| e.style.clone());
         let mut edits: Vec<StyleEdit> = vec![];
         let mut elem_edits: Vec<ElemEdit> = vec![];
-        let shapes = sel.is_empty() || sel.iter().any(|e| e.shape().is_some() && !e.is_text());
+        let shapes = sel.is_empty()
+            || sel.iter().any(|e| e.shape().is_some_and(|s| !matches!(s.0, ShapeKind::Text | ShapeKind::Image)));
         let texts = sel.is_empty() || sel.iter().any(|e| !matches!(e.kind, Kind::Draw { .. }));
-        let lines = sel.is_empty() || sel.iter().any(|e| !e.is_text());
+        let lines = shapes || sel.iter().any(|e| e.shape().is_none());
 
         ui.spacing_mut().slider_width = 130.0;
         ui.add_space(6.0);
@@ -487,8 +492,10 @@ impl App {
 
         if lines {
             heading(ui, "Line", t);
-            let w = [(1.0f32, "Thin"), (1.75, "Medium"), (3.5, "Bold")];
-            if let Some(v) = choices(ui, &w, Some(cur.width)) {
+            let w = [(0.0f32, "None"), (1.0, "Thin"), (1.75, "Medium"), (3.5, "Bold")];
+            // Cuma shape yang masuk akal tanpa garis.
+            let w = if shapes && !sel.is_empty() { &w[..] } else { &w[1..] };
+            if let Some(v) = choices(ui, w, Some(cur.width)) {
                 edits.push(Box::new(move |s| s.width = v));
             }
             let o: Vec<_> = Dash::ALL.iter().map(|f| (*f, f.label())).collect();
@@ -511,6 +518,18 @@ impl App {
             if let Some(v) = choices(ui, &sizes, Some(cur.font_size)) {
                 edits.push(Box::new(move |s| s.font_size = v));
             }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(2.5);
+                if swatch(ui, None, cur.text.is_none(), "Text follows the line color", t) {
+                    edits.push(Box::new(|s| s.text = None));
+                }
+                for (c, name) in STROKES {
+                    let name = format!("{name} text");
+                    if swatch(ui, Some(themed(c, self.dark)), cur.text == Some(c), &name, t) {
+                        edits.push(Box::new(move |s| s.text = Some(c)));
+                    }
+                }
+            });
         }
 
         // Konektor
@@ -557,6 +576,25 @@ impl App {
             }
         }
 
+        let mut turn = None;
+        if sel.iter().any(|e| e.connector().is_none()) {
+            heading(ui, "Angle", t);
+            let now = if let [e] = &sel[..] { e.angle.to_degrees() } else { 0.0 };
+            ui.horizontal(|ui| {
+                let mut a = now;
+                let r = ui.add(egui::DragValue::new(&mut a).suffix("°").max_decimals(1).speed(1.0));
+                name(ui, r.id, "Angle");
+                if r.changed() {
+                    turn = Some(a - now);
+                }
+                for (by, label) in [(-90.0, "Left 90°"), (90.0, "Right 90°")] {
+                    if ui.button(label).clicked() {
+                        turn = Some(by);
+                    }
+                }
+            });
+        }
+
         heading(ui, "Opacity", t);
         let mut op = cur.opacity * 100.0;
         let (slider, value) = ui
@@ -581,6 +619,9 @@ impl App {
             elem_edits.iter().for_each(|f| f(e));
         }
 
+        if let Some(by) = turn {
+            self.rotate_selection(by.to_radians());
+        }
         if !sel.is_empty() {
             self.arrange(ui, &sel, t);
         }
@@ -757,6 +798,7 @@ impl App {
                         ("V  H  E".into(), "Select, pan, eraser"),
                         ("R  O  D".into(), "Rounded box, ellipse, decision"),
                         ("A  L  P  T".into(), "Arrow, line, freehand, text"),
+                        ("I, paste, or drop a file".into(), "Add an image"),
                         ("Double-click or Enter".into(), "Edit text"),
                         ("Click a side arrow".into(), "Clone the shape and connect it"),
                         ("Drag a side arrow".into(), "Pull out a connector"),

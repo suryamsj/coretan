@@ -2,12 +2,15 @@
 use crate::export::{self, Exporter};
 use crate::fonts::Fonts;
 use crate::geom;
+use crate::import;
+use crate::images::{self, Images, Textures};
 use crate::model::*;
 use crate::scene::{self, Scene, View};
 use egui::{
-    Align, Context, CursorIcon, Event, FontId, Id as UiId, Key, Modifiers, Pos2, Rect, Sense,
+    Align, Context, emath::Rot2, CursorIcon, Event, FontId, Id as UiId, Key, Modifiers, Pos2, Rect, Sense,
     Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
+use std::f32::consts::FRAC_PI_4;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -26,7 +29,8 @@ enum Drag {
     None,
     Pan,
     Move { start: Pos2, orig: Vec<Element>, bounds: Rect, moved: bool, clicked: Id },
-    Resize { handle: Vec2, orig: Vec<Element>, bounds: Rect },
+    Resize { handle: Vec2, orig: Vec<Element>, bounds: Rect, angle: f32 },
+    Rotate { orig: Vec<Element>, center: Pos2, from: f32, angle: f32 },
     Create { id: Id, start: Pos2 },
     End { id: Id, first: bool, fresh: bool },
     Via { id: Id, ix: usize, insert: bool, start: Pos2 },
@@ -68,11 +72,15 @@ impl Recovery {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Clip(#[serde(with = "images::as_base64")] Images);
+
 pub struct App {
     pub doc: Doc,
     pub page: usize,
     pub views: Vec<View>,
     pub scene: Scene,
+    textures: Textures,
     exporter: Exporter,
     pub selection: Vec<Id>,
     pub tool: Tool,
@@ -91,6 +99,8 @@ pub struct App {
     fit_next: bool,
     pub dirty: bool,
     pub path: Option<PathBuf>,
+    /// Nama awal untuk hasil import yang belum disimpan.
+    suggested: Option<String>,
     pub dark: bool,
     pub snap: bool,
     next_id: Id,
@@ -145,6 +155,7 @@ impl App {
             page: 0,
             views: vec![DEFAULT_VIEW; doc.pages.len()],
             scene: Scene::default(),
+            textures: Textures::default(),
             exporter: Exporter::new(&fonts),
             selection: vec![],
             tool: Tool::Select,
@@ -162,6 +173,7 @@ impl App {
             fit_next: false,
             dirty: false,
             path: None,
+            suggested: None,
             dark,
             snap: true,
             next_id: doc.max_id(),
@@ -227,7 +239,7 @@ impl App {
         }
         // JSON aman untuk integer sampai 2^53.
         let seed = (nanos ^ id.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 12;
-        self.elems_mut().push(Element { id, seed, group: None, style, text: String::new(), kind });
+        self.elems_mut().push(Element { id, seed, group: None, style, text: String::new(), angle: 0.0, image: None, kind });
         id
     }
 
@@ -241,14 +253,30 @@ impl App {
     }
 
     fn box_of(&self, e: &Element) -> Rect {
-        match &e.kind {
-            Kind::Shape { rect, .. } => *rect,
+        match e.geo() {
+            Some(g) => g.aabb(),
             _ => self.scene.get(e.id).map_or(Rect::NOTHING, |c| Rect::from_points(&c.path)),
         }
     }
 
     fn selection_box(&self) -> Option<Rect> {
         self.selected().map(|e| self.box_of(e)).reduce(|a, b| a.union(b))
+    }
+
+    /// Bingkai pegangan: ikut miring kalau yang dipilih cuma satu shape.
+    fn frame(&self) -> Option<(Rect, f32)> {
+        match self.single().and_then(Element::geo) {
+            Some(g) => Some((g.rect, g.angle)),
+            None => Some((self.selection_box()?, 0.0)),
+        }
+    }
+
+    pub fn rotate_selection(&mut self, by: f32) {
+        let Some((r, _)) = self.frame() else { return };
+        let ids = self.selection.clone();
+        for e in self.elems_mut().iter_mut().filter(|e| ids.contains(&e.id)) {
+            e.rotate(r.center(), by);
+        }
     }
 
     /// Lengkapi pilihan dengan semua anggota grupnya.
@@ -381,14 +409,21 @@ impl App {
 
     pub fn copy(&self, ctx: &Context) {
         if !self.selection.is_empty() {
-            ctx.copy_text(serde_json::json!({ CLIP_KEY: self.detached_selection() }).to_string());
+            // Gambar ikut di clipboard supaya bisa ditempel ke jendela Coretan lain.
+            let elems = self.detached_selection();
+            let page = Page { name: String::new(), elements: elems.clone() };
+            let images = Doc { pages: vec![page], ..self.doc.clone() }.pruned().images;
+            ctx.copy_text(serde_json::json!({ CLIP_KEY: elems, "images": Clip(images) }).to_string());
         }
     }
 
     fn paste(&mut self, text: &str, at: Pos2) {
-        let clip = serde_json::from_str::<serde_json::Value>(text)
-            .ok()
-            .and_then(|mut v| serde_json::from_value::<Vec<Element>>(v.get_mut(CLIP_KEY)?.take()).ok());
+        let clip = serde_json::from_str::<serde_json::Value>(text).ok().and_then(|mut v| {
+            let elems = serde_json::from_value::<Vec<Element>>(v.get_mut(CLIP_KEY)?.take()).ok()?;
+            let images = v.get_mut("images").and_then(|i| serde_json::from_value::<Clip>(i.take()).ok());
+            self.doc.images.extend(images.map(|c| c.0).unwrap_or_default());
+            Some(elems)
+        });
         if let Some(elems) = clip {
             let pts = elems.iter().flat_map(|e| match &e.kind {
                 Kind::Shape { rect, .. } => vec![rect.min, rect.max],
@@ -407,6 +442,37 @@ impl App {
             self.get_mut(id).unwrap().text = text.trim_end().replace("\r\n", "\n").replace('\t', "    ");
             self.selection = vec![id];
             self.tool = Tool::Select;
+        }
+    }
+
+    /// Taruh gambar dengan tengah di `at`, maksimal 420 unit per sisi.
+    pub fn add_image(&mut self, bytes: &[u8], at: Pos2) -> Result<Id, String> {
+        let (blob, size) = images::load(bytes)?;
+        let key = images::insert(&mut self.doc.images, blob);
+        let size = (size * (420.0 / size.max_elem()).min(1.0)).max(vec2(8.0, 8.0));
+        let id = self.add_shape(ShapeKind::Image, Rect::from_center_size(at, size));
+        self.get_mut(id).unwrap().image = Some(key);
+        self.selection = vec![id];
+        self.tool = Tool::Select;
+        Ok(id)
+    }
+
+    fn add_image_files(&mut self, paths: &[PathBuf], at: Pos2) {
+        for (i, p) in paths.iter().enumerate() {
+            let at = at + Vec2::splat(24.0 * i as f32);
+            let res = std::fs::read(p).map_err(|e| e.to_string()).and_then(|b| self.add_image(&b, at));
+            if let Err(e) = res {
+                let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                self.notify(format!("Could not add {name}: {e}"));
+            }
+        }
+    }
+
+    pub fn pick_images(&mut self) {
+        self.finish_edit();
+        if let Some(p) = rfd::FileDialog::new().add_filter("Images", images::EXTENSIONS).pick_files() {
+            let at = self.view().to_world(self.canvas.center());
+            self.add_image_files(&p, at);
         }
     }
 
@@ -558,13 +624,15 @@ impl App {
 
     fn load(&mut self, doc: Doc, path: Option<PathBuf>, saved: bool) {
         self.next_id = doc.max_id();
+        self.textures.clear();
         self.views = vec![DEFAULT_VIEW; doc.pages.len()];
         self.page = 0;
         self.doc = doc;
         if !saved {
-            self.saved = Doc { coretan: 0, pages: vec![] };
+            self.saved = Doc { coretan: 0, ..Doc::default() };
         }
         self.path = path;
+        self.suggested = None;
         self.selection.clear();
         self.editing = None;
         self.drag = Drag::None;
@@ -574,9 +642,23 @@ impl App {
     }
 
     pub fn open_path(&mut self, path: &Path) {
-        let res = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| Doc::from_json(&s));
+        let res = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| match import::detect(&s) {
+            Some(r) => r.map(|i| (i.doc, Some(i.skipped))),
+            None => Doc::from_json(&s).map(|d| (d, None)),
+        });
         match res {
-            Ok(doc) => self.load(doc, Some(path.to_owned()), true),
+            Ok((doc, None)) => self.load(doc, Some(path.to_owned()), true),
+            Ok((doc, Some(skipped))) => {
+                // Hasil import jadi dokumen baru, file aslinya nggak pernah ditimpa.
+                self.load(doc, None, false);
+                self.suggested = path.file_stem().map(|s| s.to_string_lossy().trim_end_matches(".drawio").to_owned());
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                self.notify(match skipped {
+                    0 => format!("Imported {name}"),
+                    1 => format!("Imported {name}. 1 item could not be converted."),
+                    n => format!("Imported {name}. {n} items could not be converted."),
+                });
+            }
             Err(e) => self.notify(format!("Could not open {}: {e}", path.display())),
         }
     }
@@ -625,7 +707,7 @@ impl App {
     pub fn save_to(&mut self, path: &Path) -> bool {
         // Tulis ke file sementara dulu, jadi file lama nggak rusak kalau gagal di tengah jalan.
         let tmp = path.with_extension("coretan.tmp");
-        let res = std::fs::write(&tmp, self.doc.to_json()).and_then(|()| std::fs::rename(&tmp, path));
+        let res = std::fs::write(&tmp, self.doc.pruned().to_json()).and_then(|()| std::fs::rename(&tmp, path));
         match res {
             Ok(()) => {
                 self.saved = self.doc.clone();
@@ -647,6 +729,7 @@ impl App {
         self.path
             .as_ref()
             .and_then(|p| Some(p.file_stem()?.to_string_lossy().into_owned()))
+            .or_else(|| self.suggested.clone())
             .unwrap_or("Untitled".into())
     }
 
@@ -670,7 +753,8 @@ impl App {
             Pending::New => self.load(Doc::default(), None, true),
             Pending::Open(Some(p)) => self.open_path(&p),
             Pending::Open(None) => {
-                if let Some(p) = rfd::FileDialog::new().add_filter("Coretan", &["coretan"]).pick_file() {
+                let all: Vec<&str> = std::iter::once("coretan").chain(import::EXTENSIONS.iter().copied()).collect();
+                if let Some(p) = rfd::FileDialog::new().add_filter("Diagrams", &all).pick_file() {
                     self.open_path(&p);
                 }
             }
@@ -681,7 +765,7 @@ impl App {
         let elems: Vec<&Element> =
             if only_selection { self.selected().collect() } else { self.elems().iter().collect() };
         let opt = export::Options { background };
-        Some(self.exporter.svg(&elems, &self.scene, &opt)?.0)
+        Some(self.exporter.svg(&elems, &self.scene, &self.doc.images, &opt)?.0)
     }
 
     pub fn render_png(&self, only_selection: bool, background: bool) -> Result<Vec<u8>, String> {
@@ -727,15 +811,16 @@ impl App {
             if !c.bounds.expand(tol + e.style.width).contains(p) {
                 continue;
             }
-            if c.label.is_positive() && c.label.contains(p) {
+            let geo = e.geo();
+            if c.label.is_positive() && c.label.contains(geo.map_or(p, |g| g.local(p))) {
                 return Some(e.id);
             }
-            match e.shape() {
-                Some((k, r)) => {
-                    let poly = geom::outline(k, r);
+            match geo {
+                Some(g) => {
+                    let (k, r, poly) = (g.kind, g.rect, g.outline());
                     let is_in = geom::inside(p, &poly);
                     let near = geom::dist_polyline(p, &poly, true) < tol;
-                    if near || is_in && (e.style.fill.is_some() || k == ShapeKind::Text) {
+                    if near || is_in && (e.style.fill.is_some() || matches!(k, ShapeKind::Text | ShapeKind::Image)) {
                         return Some(e.id);
                     }
                     // Shape kosong tetap bisa diklik dalamnya, tapi mengalah sama isinya.
@@ -757,16 +842,16 @@ impl App {
             .iter()
             .filter(|e| Some(e.id) != exclude)
             .filter_map(|e| {
-                let (k, r) = e.shape()?;
+                let g = e.geo()?;
                 let side = SIDES
                     .into_iter()
-                    .map(|s| (geom::anchor(k, r, s).distance(p), s))
+                    .map(|s| (g.anchor(s).distance(p), s))
                     .filter(|s| s.0 < 13.0 / z)
                     .min_by(|a, b| a.0.total_cmp(&b.0))
                     .map(|s| s.1);
-                let poly = geom::outline(k, r);
+                let poly = g.outline();
                 (side.is_some() || geom::inside(p, &poly) || geom::dist_polyline(p, &poly, true) < 8.0 / z)
-                    .then_some((r.area(), Bind { id: e.id, side }))
+                    .then_some((g.rect.area(), Bind { id: e.id, side }))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|x| x.1)
@@ -778,9 +863,9 @@ impl App {
 
     /// Titik "+" di luar tiap sisi untuk bikin sambungan cepat.
     fn quick_dots(&self, id: Id) -> Option<[(Side, Pos2); 4]> {
-        let (k, r) = self.get(id)?.shape().filter(|s| s.0 != ShapeKind::Text)?;
+        let g = self.get(id)?.geo().filter(|g| g.kind != ShapeKind::Text)?;
         let v = self.view();
-        Some(SIDES.map(|s| (s, v.to_screen(geom::anchor(k, r, s)) + s.dir() * 22.0)))
+        Some(SIDES.map(|s| (s, v.to_screen(g.anchor(s)) + g.dir(s) * 22.0)))
     }
 
     /// Shape yang titik cepatnya sedang tampil.
@@ -795,7 +880,7 @@ impl App {
         let v = self.view();
         self.elems()
             .iter()
-            .filter_map(|e| Some((e.id, e.shape().filter(|s| s.0 != ShapeKind::Text)?.1)))
+            .filter_map(|e| Some((e.id, e.geo().filter(|g| g.kind != ShapeKind::Text)?.aabb())))
             .filter(|(_, r)| v.rect(*r).expand(30.0).contains(p))
             .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
             .map(|x| x.0)
@@ -850,7 +935,13 @@ impl App {
                 let size = scene::layout(ctx, &e.style, &e.text, if *wrap { rect.width() + 0.5 } else { f32::INFINITY })
                     .size();
                 let w = if *wrap { rect.width() } else { size.x.max(4.0) };
-                rect.max = rect.min + vec2(w, size.y);
+                let new = vec2(w, size.y);
+                if (new - rect.size()).length() > 0.01 {
+                    // Sudut kiri atas yang kelihatan harus diam, juga saat teksnya miring.
+                    let g = geom::Geo { kind: ShapeKind::Text, rect: *rect, angle: e.angle };
+                    let c = g.place(rect.min) + g.turn(new / 2.0);
+                    *rect = Rect::from_center_size(c, new);
+                }
             }
         }
     }
@@ -873,7 +964,7 @@ impl App {
             Kind::Shape { shape, rect, .. } => {
                 let a = geom::text_rect(*shape, *rect);
                 let s = size(a.width());
-                let y = if *shape == ShapeKind::Actor { a.min.y } else { a.center().y - s.y / 2.0 };
+                let y = if matches!(shape, ShapeKind::Actor | ShapeKind::Image) { a.min.y } else { a.center().y - s.y / 2.0 };
                 (Rect::from_min_size(pos2(a.min.x, y), vec2(a.width(), s.y)), Align::Center)
             }
             _ => {
@@ -977,10 +1068,17 @@ impl App {
                 return;
             }
         }
-        if let Some(h) = self.handle_at(screen) {
-            let bounds = self.selection_box().unwrap();
+        if let (Some(q), Some((r, angle))) = (self.rotate_handle(), self.frame()) {
+            if q.distance(screen) < 10.0 {
+                let orig = self.selected().cloned().collect();
+                let from = (p - r.center()).angle();
+                self.drag = Drag::Rotate { orig, center: r.center(), from, angle };
+                return;
+            }
+        }
+        if let (Some(h), Some((bounds, angle))) = (self.handle_at(screen), self.frame()) {
             let orig = self.selected().cloned().collect();
-            self.drag = Drag::Resize { handle: h, orig, bounds };
+            self.drag = Drag::Resize { handle: h, orig, bounds, angle };
             return;
         }
         if let Some(id) = self.quick_target(Some(screen)) {
@@ -1037,8 +1135,18 @@ impl App {
     }
 
     fn handle_pos(&self, h: Vec2) -> Option<Pos2> {
-        let r = self.view().rect(self.selection_box()?).expand(5.0);
-        Some(r.center() + h * r.size() / 2.0)
+        let (r, angle) = self.frame()?;
+        let r = self.view().rect(r).expand(5.0);
+        Some(r.center() + Rot2::from_angle(angle) * (h * r.size() / 2.0))
+    }
+
+    /// Pegangan putar, di luar sudut kanan atas supaya nggak rebutan sama titik sambung.
+    fn rotate_handle(&self) -> Option<Pos2> {
+        if !self.resizable() || self.tool != Tool::Select {
+            return None;
+        }
+        let (_, angle) = self.frame()?;
+        Some(self.handle_pos(vec2(1.0, -1.0))? + Rot2::from_angle(angle) * vec2(15.0, -15.0))
     }
 
     fn handle_at(&self, screen: Pos2) -> Option<Vec2> {
@@ -1162,7 +1270,7 @@ impl App {
                     if let Some(path) = self.scene.get(*id).map(|c| &c.path) {
                         let o = if *first { path[path.len() - 1] } else { path[0] };
                         let d = p - o;
-                        let step = std::f32::consts::FRAC_PI_4;
+                        let step = FRAC_PI_4;
                         let dir = Vec2::angled((d.angle() / step).round() * step);
                         q = o + dir * d.dot(dir);
                     }
@@ -1217,11 +1325,35 @@ impl App {
                     }
                 }
             }
-            Drag::Resize { handle, orig, bounds } => {
+            Drag::Rotate { orig, center, from, angle } => {
+                let mut to = *angle + (p - *center).angle() - *from;
+                let step = if m.shift { 15f32 } else { 45.0 }.to_radians();
+                let near = (to / step).round() * step;
+                // Shift mengunci tiap 15 derajat; tanpa Shift cuma lengket di dekat 45 derajat.
+                if m.shift || !m.command && (to - near).abs() < 2.5f32.to_radians() {
+                    to = near;
+                }
+                for o in orig.iter() {
+                    let mut e = o.clone();
+                    e.rotate(*center, to - *angle);
+                    if let Some(x) = self.get_mut(e.id) {
+                        *x = e;
+                    }
+                }
+            }
+            Drag::Resize { handle, orig, bounds, angle } => {
                 let h = *handle;
                 let corner = h.x != 0.0 && h.y != 0.0;
                 let has_text = orig.iter().any(Element::is_text);
-                let q = if has_text { p } else { self.snapped(p) };
+                // Shape miring diubah ukurannya di koordinat lokalnya sendiri.
+                let turn = geom::Geo { kind: ShapeKind::Rect, rect: *bounds, angle: *angle };
+                let q = if *angle != 0.0 {
+                    turn.local(p)
+                } else if has_text {
+                    p
+                } else {
+                    self.snapped(p)
+                };
                 let mut r = *bounds;
                 let min = 10.0;
                 if h.x > 0.0 { r.max.x = q.x.max(r.min.x + min) }
@@ -1230,7 +1362,8 @@ impl App {
                 if h.y < 0.0 { r.min.y = q.y.min(r.max.y - min) }
                 let old = bounds.size().max(vec2(0.1, 0.1));
                 // Sudut + ada teks (atau Shift) = proporsional, ukuran font ikut.
-                if corner && (m.shift || has_text) {
+                let has_image = orig.iter().any(|e| e.image.is_some());
+                if corner && (m.shift || has_text || has_image) {
                     let k = (r.width() / old.x).max(r.height() / old.y);
                     let s = old * k;
                     let fix = pos2(
@@ -1239,10 +1372,16 @@ impl App {
                     );
                     r = Rect::from_two_pos(fix, fix + h * s);
                 }
-                let (k, from) = (r.size() / old, bounds.min);
+                let k = r.size() / old;
                 for o in orig.iter() {
                     let mut e = o.clone();
-                    e.map_points(|q| r.min + (q - from) * k);
+                    if *angle != 0.0 {
+                        if let Kind::Shape { rect, .. } = &mut e.kind {
+                            *rect = Rect::from_center_size(turn.place(r.center()), r.size());
+                        }
+                    } else {
+                        e.scale(*bounds, r);
+                    }
                     if e.is_text() {
                         if corner {
                             e.style.font_size = (o.style.font_size * k.x).clamp(4.0, 400.0);
@@ -1327,18 +1466,23 @@ impl App {
     /// Klik titik cepat: gandakan shape ke arah itu dan langsung sambungkan.
     pub fn quick_clone(&mut self, from: Id, side: Side) {
         let Some(src) = self.get(from).cloned() else { return };
-        let Some((shape, r)) = src.shape() else { return };
+        let Some(g) = src.geo() else { return };
+        let (shape, r) = (g.kind, g.rect);
         let gap = 80.0;
-        let base = r.translate(side.dir() * (r.size() + vec2(gap, gap)));
-        let across = side.dir().rot90() * (r.size() + vec2(30.0, 30.0));
-        let busy = |c: Rect| self.elems().iter().filter_map(Element::shape).any(|s| s.1.intersects(c));
+        let base = r.translate(g.turn(side.dir() * (r.size() + vec2(gap, gap))));
+        let across = g.turn(side.dir().rot90() * (r.size() + vec2(30.0, 30.0)));
+        let busy = |c: Rect| {
+            let c = geom::Geo { rect: c, ..g }.aabb();
+            self.elems().iter().filter_map(Element::geo).any(|s| s.aabb().intersects(c))
+        };
         let rect = [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0]
             .into_iter()
             .map(|k| base.translate(across * k))
             .find(|c| !busy(*c))
             .unwrap_or(base);
         let id = self.add_shape(shape, rect);
-        self.get_mut(id).unwrap().style = src.style.clone();
+        let new = self.get_mut(id).unwrap();
+        (new.style, new.angle, new.image) = (src.style.clone(), src.angle, src.image.clone());
         let end = |id, side, head| End { pos: Pos2::ZERO, bind: Some(Bind { id, side: Some(side) }), head };
         let con = self
             .add_connector(end(from, side, self.heads.0), end(id, side.opposite(), self.heads.1));
@@ -1363,6 +1507,13 @@ impl App {
                 Event::Cut => {
                     self.copy(ctx);
                     self.delete_selection();
+                }
+                Event::PasteImage(img) => {
+                    let at = self.view().to_world(at);
+                    let res = images::from_color_image(&img).and_then(|b| self.add_image(&b, at));
+                    if let Err(e) = res {
+                        self.notify(format!("Could not paste the image: {e}"));
+                    }
                 }
                 Event::Paste(s) => self.paste(&s, self.view().to_world(at)),
                 Event::Key { key, pressed: true, modifiers, repeat, .. } => {
@@ -1435,6 +1586,7 @@ impl App {
             Key::P | Key::Num7 => tool = Some(Tool::Draw),
             Key::T | Key::Num8 => tool = Some(Tool::Shape(ShapeKind::Text)),
             Key::E | Key::Num0 => tool = Some(Tool::Eraser),
+            Key::I | Key::Num9 => self.pick_images(),
             Key::Q => self.lock = !self.lock,
             Key::Questionmark => self.show_help = true,
             _ => {}
@@ -1532,6 +1684,11 @@ impl App {
         if std::mem::take(&mut self.fit_next) {
             self.fit(false);
         }
+        for e in &self.doc.pages[self.page].elements {
+            if let Some(k) = &e.image {
+                self.textures.ensure(&ctx, k, &self.doc.images);
+            }
+        }
         self.paint(ui, hover);
         self.edit_overlay(ui);
 
@@ -1575,8 +1732,14 @@ impl App {
             (_, 0.0) => CursorIcon::ResizeVertical,
             _ => CursorIcon::ResizeHorizontal,
         };
+        // Kursor panah ikut arah pegangan yang sudah miring, dibulatkan ke 45 derajat.
+        let turned = |h: Vec2, by: f32| {
+            let d = Vec2::angled(((h.angle() + by) / FRAC_PI_4).round() * FRAC_PI_4);
+            vec2(d.x.round(), d.y.round())
+        };
         match (&self.drag, self.tool, hover) {
-            (Drag::Resize { handle, .. }, ..) => resize(*handle),
+            (Drag::Resize { handle, angle, .. }, ..) => resize(turned(*handle, *angle)),
+            (Drag::Rotate { .. }, ..) => CursorIcon::Grabbing,
             (Drag::Move { moved: true, .. }, ..) => CursorIcon::Move,
             (Drag::None, Tool::Select, Some(p)) => {
                 let dot = self
@@ -1585,8 +1748,10 @@ impl App {
                     .is_some_and(|d| d.iter().any(|x| x.1.distance(p) < 10.0));
                 if self.editing.as_ref().is_some_and(|e| e.rect.contains(p)) {
                     CursorIcon::Text
-                } else if let Some(h) = self.handle_at(p) {
-                    resize(h)
+                } else if self.rotate_handle().is_some_and(|q| q.distance(p) < 10.0) {
+                    CursorIcon::Grab
+                } else if let (Some(h), Some((_, angle))) = (self.handle_at(p), self.frame()) {
+                    resize(turned(h, angle))
                 } else if dot {
                     CursorIcon::PointingHand
                 } else if self.hit(self.view().to_world(p)).is_some() {
@@ -1632,7 +1797,7 @@ impl App {
         for e in self.elems() {
             let Some(c) = self.scene.get(e.id) else { continue };
             if v.rect(c.bounds).expand(20.0 * v.zoom.max(1.0)).intersects(self.canvas) {
-                scene::paint(&p, c, v, self.dark, t.paper, editing == Some(e.id), 1.0);
+                scene::paint(&p, c, v, self.dark, t.paper, editing == Some(e.id), &self.textures);
             }
         }
 
@@ -1657,11 +1822,22 @@ impl App {
         };
         let creating = matches!(self.drag, Drag::Create { .. } | Drag::Draw { .. });
         if self.resizable() && !creating {
-            if let Some(b) = self.selection_box() {
-                p.rect_stroke(v.rect(b).expand(5.0), 2.0, thin, StrokeKind::Middle);
+            if self.frame().is_some() {
+                let at = |h: Vec2| self.handle_pos(h).unwrap();
+                p.add(Shape::closed_line([0, 2, 4, 6].map(|i| at(HANDLES[i])).to_vec(), thin));
                 for h in HANDLES {
-                    let r = Rect::from_center_size(self.handle_pos(h).unwrap(), Vec2::splat(7.0));
-                    p.rect(r, 2.0, t.paper, thin, StrokeKind::Middle);
+                    p.rect(Rect::from_center_size(at(h), Vec2::splat(7.0)), 2.0, t.paper, thin, StrokeKind::Middle);
+                }
+                if let Some(q) = self.rotate_handle() {
+                    // Panah melingkar.
+                    let hot = hover.is_some_and(|h| h.distance(q) < 10.0) || matches!(self.drag, Drag::Rotate { .. });
+                    let ink = Stroke::new(1.5, if hot { t.paper } else { t.accent });
+                    p.circle(q, 8.0, if hot { t.accent } else { t.paper }, Stroke::new(1.0, t.accent));
+                    let arc: Vec<Pos2> =
+                        (0..=12).map(|i| q + Vec2::angled(-3.6 + i as f32 / 12.0 * 4.2) * 4.0).collect();
+                    let (tip, d) = (arc[12], Vec2::angled(0.6 + 1.3));
+                    p.add(Shape::line(arc, ink));
+                    p.add(Shape::line(vec![tip - d * 2.8 + d.rot90() * 2.6, tip, tip - d * 2.8 - d.rot90() * 2.6], ink));
                 }
             }
         } else if let Some(e) = self.single().filter(|e| e.connector().is_some() && editing.is_none()) {
@@ -1680,7 +1856,8 @@ impl App {
                 let hot = hover.is_some_and(|h| h.distance(q) < 10.0);
                 let (r, col) = if hot { (9.0, t.accent) } else { (6.0, t.accent.gamma_multiply(0.35)) };
                 p.circle_filled(q, r, col);
-                let (d, n) = (side.dir() * r * 0.45, side.dir().rot90() * r * 0.45);
+                let dir = self.quick_target(hover).and_then(|i| self.get(i)?.geo()).map_or(side.dir(), |g| g.dir(side));
+                let (d, n) = (dir * r * 0.45, dir.rot90() * r * 0.45);
                 p.add(Shape::line(vec![q - d * 0.4 + n, q + d * 0.7, q - d * 0.4 - n], Stroke::new(1.5, t.paper)));
             }
         }
@@ -1693,12 +1870,12 @@ impl App {
             (Drag::None, Tool::Arrow | Tool::Line, Some(h)) => self.bind_at(v.to_world(h), None),
             _ => None,
         };
-        if let Some((b, (k, r))) = target.and_then(|b| Some((b, self.get(b.id)?.shape()?))) {
-            let pts = geom::outline(k, r).iter().map(|q| v.to_screen(*q)).collect();
+        if let Some((b, g)) = target.and_then(|b| Some((b, self.get(b.id)?.geo()?))) {
+            let pts = g.outline().iter().map(|q| v.to_screen(*q)).collect();
             p.add(Shape::closed_line(pts, Stroke::new(4.0, t.accent.gamma_multiply(0.3))));
             for s in SIDES {
                 let on = b.side == Some(s);
-                knob(v.to_screen(geom::anchor(k, r, s)), if on { 6.5 } else { 4.0 }, on);
+                knob(v.to_screen(g.anchor(s)), if on { 6.5 } else { 4.0 }, on);
             }
         }
 
@@ -1721,8 +1898,10 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let (close, dropped) =
-            ctx.input(|i| (i.viewport().close_requested(), i.raw.dropped_files.first().map(|f| f.path().to_path_buf())));
+        let (close, dropped, at) = ctx.input(|i| {
+            let files: Vec<PathBuf> = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect();
+            (i.viewport().close_requested(), files, i.pointer.latest_pos())
+        });
         if close && !self.allow_close {
             self.finish_edit();
             if self.doc != self.saved && self.rebase.is_none() {
@@ -1730,7 +1909,19 @@ impl eframe::App for App {
                 self.pending = Some(Pending::Close);
             }
         }
-        if let Some(p) = dropped {
+        let is_image = |p: &PathBuf| {
+            let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+            // SVG export draw.io masih menyimpan diagramnya: buka itu, bukan gambarnya.
+            let diagram = ext == "svg"
+                && std::fs::read_to_string(p).is_ok_and(|s| s.contains("mxfile") && import::drawio(&s).is_ok());
+            images::EXTENSIONS.contains(&ext.as_str()) && !diagram
+        };
+        let (pics, docs): (Vec<_>, Vec<_>) = dropped.into_iter().partition(is_image);
+        if !pics.is_empty() {
+            let at = at.filter(|p| self.canvas.contains(*p)).unwrap_or(self.canvas.center());
+            self.add_image_files(&pics, self.view().to_world(at));
+        }
+        if let Some(p) = docs.into_iter().next() {
             self.request(&ctx, Pending::Open(Some(p)));
         }
 
