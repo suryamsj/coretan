@@ -19,3 +19,17 @@ pub fn themed(c: Rgb, dark: bool) -> Color32 {
     let o = f.map(|v| ((l + (v - mid) * k).clamp(0.0, 1.0) * 255.0) as u8);
     Color32::from_rgb(o[0], o[1], o[2])
 }
+
+/// Warna logo. Yang gelap dicerahkan di mode gelap; yang sudah terang dibiarkan seaslinya.
+pub fn logo_color(c: Rgb, dark: bool) -> Color32 {
+    let plain = themed(c, false);
+    if !dark {
+        return plain;
+    }
+    let light = |c: Color32| egui::Rgba::from(c).intensity();
+    let mut c = if light(plain) < 0.05 { themed(c, true) } else { plain };
+    while light(c) < 0.32 {
+        c = c.lerp_to_gamma(Color32::WHITE, 0.08);
+    }
+    c
+}

@@ -376,6 +376,8 @@ impl<'a> Ctx<'_, 'a> {
             image: None,
             step: None,
             stack: None,
+            brand: None,
+            sim: None,
             kind,
         }
     }

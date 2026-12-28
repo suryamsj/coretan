@@ -7,7 +7,6 @@ mod label_editor;
 mod paint;
 mod press;
 
-use crate::domain::ShapeKind;
 use crate::editor::{Editor, Tool};
 use crate::render::Textures;
 use crate::ui::theme::Theme;
@@ -18,8 +17,8 @@ use gestures::Drag;
 pub struct Canvas {
     drag: Drag,
     guides: Vec<[Pos2; 2]>,
-    /// Shape yang lagi diseret dari palet.
-    pub palette_drag: Option<ShapeKind>,
+    /// Alat yang lagi diseret dari palet.
+    pub palette_drag: Option<Tool>,
 }
 
 /// Yang dibutuhkan untuk melukis di luar isi dokumen.
@@ -104,9 +103,7 @@ impl Canvas {
         if std::mem::take(&mut ed.fit_next) {
             ed.fit(false);
         }
-        for key in ed.elems().iter().filter_map(|e| e.image.as_ref()) {
-            look.textures.ensure(&ctx, key, &ed.doc.images);
-        }
+        look.textures.prepare(&ctx, ed.elems(), &ed.doc.images);
         self.paint(ed, ui, hover, &look);
         label_editor::show(ed, ui, look.theme.dark);
 
@@ -131,11 +128,11 @@ impl Canvas {
     }
 
     fn drop_from_palette(&mut self, ed: &mut Editor, pos: Option<Pos2>) {
-        let Some(k) = self.palette_drag.take() else { return };
+        let Some(tool) = self.palette_drag.take() else { return };
         let Some(p) = pos.filter(|p| ed.canvas.contains(*p)) else { return };
-        let size = k.default_size();
+        let Some((_, size)) = tool.stamp() else { return };
         let min = ed.snapped(ed.view().to_world(p) - size / 2.0);
-        let id = ed.add_shape(k, Rect::from_min_size(min, size));
+        let Some(id) = ed.add_stamp(tool, Rect::from_min_size(min, size)) else { return };
         ed.drop_into_stack(id);
         ed.selection = vec![id];
         ed.tool = Tool::Select;

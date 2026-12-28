@@ -14,6 +14,7 @@ macro_rules! labeled_enum {
     };
 }
 
+pub mod brand;
 mod document;
 mod element;
 pub mod geometry;
@@ -21,6 +22,7 @@ pub mod images;
 pub mod layout;
 mod reveal;
 mod shape;
+pub mod sim;
 mod stack;
 mod style;
 mod table;

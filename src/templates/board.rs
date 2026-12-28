@@ -41,6 +41,8 @@ impl Board {
             image: None,
             step: None,
             stack: None,
+            brand: None,
+            sim: None,
             kind,
         });
         id

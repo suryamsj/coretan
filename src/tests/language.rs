@@ -2,6 +2,8 @@
 use super::*;
 use crate::app::{Dialog, Tab};
 use crate::command::{Command, MENUS};
+use crate::domain::brand::BrandGroup;
+use crate::domain::sim::Role;
 use crate::lang::{self, Lang, MISSING, tr};
 use crate::templates;
 use std::path::Path;
@@ -49,6 +51,8 @@ fn every_text_has_a_translation() {
         .chain(ShapeKind::ALL.iter().map(|k| k.label()))
         .chain(Category::ALL.iter().map(|c| c.label()))
         .chain(Head::ALL.iter().map(|h| h.label()))
+        .chain(BrandGroup::ALL.iter().map(|g| g.label()))
+        .chain(Role::ALL.iter().map(|r| r.label()))
         .chain(Skin::ALL.iter().map(|s| s.label()))
         .chain(templates::ALL.iter().flat_map(|t| [t.name, t.topic.label()]));
     wanted.extend(labels.map(str::to_owned));

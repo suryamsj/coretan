@@ -3,8 +3,8 @@ use super::icons::{self, Icon};
 use super::theme::Theme;
 use crate::lang::tr;
 use egui::{
-    Align2, Button, Color32, FontId, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
-    WidgetInfo, vec2,
+    Align2, Button, Color32, FontId, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, TextureId,
+    Ui, Vec2, WidgetInfo, vec2,
 };
 
 /// Nama untuk screen reader.
@@ -30,6 +30,12 @@ pub struct IconButton<'a> {
     segment: bool,
     /// Nyala, tapi bukan alat yang lagi dipegang: cukup diberi warna tipis.
     tint: bool,
+    /// Menggantikan `icon`.
+    logo: Option<(TextureId, Color32)>,
+    /// `name` bukan kalimat, misalnya nama merek, jadi nggak diterjemahkan.
+    verbatim: bool,
+    /// Nggak bisa diklik, dan ini alasannya.
+    off: Option<&'a str>,
 }
 
 impl<'a> IconButton<'a> {
@@ -43,6 +49,9 @@ impl<'a> IconButton<'a> {
             filled: false,
             segment: false,
             tint: false,
+            logo: None,
+            verbatim: false,
+            off: None,
         }
     }
     pub fn key(mut self, key: &'a str) -> Self {
@@ -67,11 +76,27 @@ impl<'a> IconButton<'a> {
         self
     }
 
+    pub fn disabled(mut self, why: &'a str) -> Self {
+        self.off = Some(why);
+        self
+    }
+
+    pub fn verbatim(mut self) -> Self {
+        self.verbatim = true;
+        self
+    }
+    pub fn logo(mut self, texture: TextureId, color: Color32) -> Self {
+        self.logo = Some((texture, color));
+        self
+    }
+
     pub fn show(self, ui: &mut Ui, t: &Theme) -> Response {
-        let label = tr(self.name);
-        let (r, resp) = ui.allocate_exact_size(self.size, Sense::click_and_drag());
+        let label = if self.verbatim { self.name } else { tr(self.name) };
+        let sense = if self.off.is_some() { Sense::hover() } else { Sense::click_and_drag() };
+        let (r, resp) = ui.allocate_exact_size(self.size, sense);
         let hot = resp.hovered();
         let (bg, ink) = match (self.on, self.tint) {
+            _ if self.off.is_some() => (Color32::TRANSPARENT, t.muted.gamma_multiply(0.45)),
             (true, _) if self.segment => (t.panel, t.text),
             (true, _) => (t.accent, t.panel),
             (_, true) => (t.tint, t.accent),
@@ -83,9 +108,22 @@ impl<'a> IconButton<'a> {
         cell(ui, r, bg, self.segment && self.on, resp.has_focus(), t);
         let side = (self.size.min_elem() * 0.46).max(14.0);
         let area = Rect::from_center_size(r.center(), Vec2::splat(side));
-        icons::paint(ui.painter(), self.icon, area, ink);
-        resp.widget_info(|| WidgetInfo::selected(Role::Button, true, self.on || self.tint, label));
-        let tip = if self.key.is_empty() { label.to_owned() } else { format!("{label}  ({})", self.key) };
+        match self.logo {
+            Some((texture, color)) => {
+                let whole = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+                let color = if self.on { t.panel } else { color };
+                ui.painter().image(texture, area.expand(2.0), whole, color);
+            }
+            None => icons::paint(ui.painter(), self.icon, area, ink),
+        }
+        resp.widget_info(|| {
+            WidgetInfo::selected(Role::Button, self.off.is_none(), self.on || self.tint, label)
+        });
+        let tip = match self.off {
+            Some(why) => tr(why).to_owned(),
+            None if self.key.is_empty() => label.to_owned(),
+            None => format!("{label}  ({})", self.key),
+        };
         resp.on_hover_text(tip)
     }
 }

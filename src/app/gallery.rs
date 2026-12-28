@@ -2,6 +2,7 @@
 use super::App;
 use super::dialogs::{Dialog, modal};
 use super::preview::Preview;
+use crate::command::Command;
 use crate::domain::images::Images;
 use crate::domain::{Doc, Page};
 use crate::lang::{tr, trf};
@@ -94,7 +95,13 @@ impl App {
             ui.button(tr("Cancel")).clicked()
         });
         match click {
-            Some(Click::Use(i)) => return self.use_template(&g.cards[i]),
+            Some(Click::Use(i)) => {
+                self.use_template(&g.cards[i]);
+                if let (Some(Topic::System), Some(key)) = (g.cards[i].topic, Command::Simulate.shortcut()) {
+                    self.notify(trf("Press {} to simulate it", &[&ctx.format_shortcut(&key)]));
+                }
+                return;
+            }
             Some(Click::AskRemove(i)) => g.removing = Some(i),
             Some(Click::Keep) => g.removing = None,
             Some(Click::Remove(i)) => {

@@ -2,6 +2,7 @@
 use crate::app::App;
 use crate::command::Command;
 use crate::domain::layout::Flow;
+use crate::domain::sim::Sim;
 use crate::domain::*;
 use crate::editor::Edit;
 use crate::lang::{tr, trf};
@@ -264,6 +265,20 @@ impl App {
 
     fn inspector_form(&mut self, ui: &mut Ui, t: &Theme) {
         let sel: Vec<Element> = self.editor.selected().cloned().collect();
+        if let [e] = &sel[..]
+            && self.sim.is_some()
+            && Sim::of(e).is_some()
+        {
+            let tabs = [(false, tr("Simulation")), (true, tr("Style"))];
+            if let Some(v) = text_choices(ui, &tabs, Some(self.panels.style_tab), t) {
+                self.panels.style_tab = v;
+            }
+            ui.add_space(8.0);
+            if !self.panels.style_tab {
+                ui.push_id(("sim", e.id), |ui| self.sim_form(ui, e, t));
+                return;
+            }
+        }
         let mut form = Form {
             t,
             dark: self.prefs.dark,
@@ -314,6 +329,11 @@ impl App {
         }
         if form.any(|e| !matches!(e.kind, Kind::Draw { .. })) {
             form.text(ui);
+        }
+        if let [e] = &sel[..]
+            && e.takes_logo()
+        {
+            self.logo_row(ui, e, t);
         }
         form.connector(ui);
         if sel.len() > 1 {

@@ -349,7 +349,7 @@ fn finish_new(ed: &mut Editor, id: Id, start: Pos2) {
     let Some((kind, r)) = ed.get(id).and_then(Element::shape) else { return };
     let z = ed.view().zoom;
     let new = if r.width() * z < 8.0 && r.height() * z < 8.0 {
-        let size = kind.default_size();
+        let size = ed.tool.stamp().map_or(kind.default_size(), |s| s.1);
         Rect::from_min_size(ed.snapped(start - size / 2.0), size)
     } else {
         // Tarikan yang gepeng total nggak bisa diklik lagi.

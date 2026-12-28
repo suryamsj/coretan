@@ -8,7 +8,7 @@ pub mod text;
 pub mod textures;
 mod view;
 
-pub use color::themed;
+pub use color::{logo_color, themed};
 pub use scene::Scene;
 pub use textures::Textures;
 pub use view::View;

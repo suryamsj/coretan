@@ -2,7 +2,7 @@
 mod columns;
 mod inspector;
 mod menu_button;
-mod palette;
+pub mod palette;
 mod rail;
 mod statusbar;
 mod topbar;
@@ -17,6 +17,11 @@ use egui::{Align2, Area, Context, CursorIcon, Frame, Id, Margin, Pos2, Rect, Sen
 pub struct Panels {
     /// Isi kotak pencarian shape.
     pub search: String,
+    pub drawer: palette::Drawer,
+    /// Isi kotak pencarian di pemilih logo.
+    logo_search: String,
+    /// Selama simulasi, panel kanan lagi menampilkan gayanya, bukan angka simulasinya.
+    pub style_tab: bool,
     /// Halaman yang lagi diganti namanya.
     renaming: Option<(usize, String)>,
 }
@@ -33,7 +38,7 @@ fn card(t: &Theme) -> Frame {
 }
 
 /// Panel sebesar isinya, ditambatkan di `at`.
-fn pill(ctx: &Context, id: &str, at: Pos2, pivot: Align2, t: &Theme, add: impl FnOnce(&mut Ui)) {
+pub fn pill(ctx: &Context, id: &str, at: Pos2, pivot: Align2, t: &Theme, add: impl FnOnce(&mut Ui)) {
     Area::new(Id::unique(id)).fixed_pos(at).pivot(pivot).constrain(false).show(ctx, |ui| {
         card(t).inner_margin(Margin::same(4)).show(ui, add);
     });
@@ -94,7 +99,7 @@ impl App {
         let right = if p.right { p.right_width + EDGE * 2.0 } else { EDGE };
         let mut r = full;
         r.min += vec2(left, EDGE * 2.0 + BAR);
-        r.max -= vec2(right, EDGE * 2.0 + BAR);
+        r.max -= vec2(right, EDGE * 2.0 + BAR + self.panel_room());
         // Jendela kecil dengan semua panel terbuka: sisakan sesuatu untuk dipandang.
         r.max = r.max.max(r.min + vec2(80.0, 80.0));
         r
@@ -105,6 +110,7 @@ impl App {
         self.rail(ctx, t);
         self.topbar(ctx, t);
         self.statusbar(ctx, t);
+        self.simulation_panel(ctx, t);
 
         if self.prefs.left {
             let min = full.min + vec2(EDGE * 2.0 + RAIL, EDGE);

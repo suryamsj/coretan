@@ -18,6 +18,8 @@ pub enum Dialog {
     Settings(Tab),
     Templates(Gallery),
     FromText(TextBox),
+    /// Penjelasan simulasi.
+    Simulation,
     /// Nama yang lagi diketik.
     SaveTemplate(String),
 }
@@ -45,6 +47,7 @@ impl App {
             Some(Dialog::Settings(tab)) => self.settings(ctx, t, tab),
             Some(Dialog::Templates(g)) => self.gallery(ctx, t, g),
             Some(Dialog::SaveTemplate(s)) => self.save_template_dialog(ctx, t, s),
+            Some(Dialog::Simulation) => self.simulation_help(ctx, t),
             Some(Dialog::FromText(b)) => self.text_box(ctx, t, b),
             None => {}
         }
@@ -73,17 +76,19 @@ impl App {
     }
 
     fn drag_ghost(&self, ctx: &Context, t: &Theme) {
-        let Some(kind) = self.canvas.palette_drag else { return };
+        let Some((kind, size)) = self.canvas.palette_drag.and_then(Tool::stamp) else { return };
         let Some(p) = ctx.input(|i| i.pointer.interact_pos()) else { return };
         let zoom = self.editor.view().zoom;
         let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("ghost")));
         let s = Stroke::new(1.5, t.accent);
-        for path in kind.strokes(Rect::from_center_size(p, kind.default_size() * zoom), 30.0 * zoom) {
+        for path in kind.strokes(Rect::from_center_size(p, size * zoom), 30.0 * zoom) {
             painter.add(if path.closed { Shape::closed_line(path.pts, s) } else { Shape::line(path.pts, s) });
         }
     }
 
     fn show_toast(&mut self, ctx: &Context, t: &Theme) {
+        // Jangan menutupi panel simulasi.
+        let room = self.panel_room();
         let Some((msg, at)) = &self.toast else { return };
         let left = TOAST_SECONDS - at.elapsed().as_secs_f32();
         if left <= 0.0 {
@@ -93,7 +98,7 @@ impl App {
         Area::new(Id::unique("toast"))
             .order(Order::Foreground)
             .interactable(false)
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -52.0))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -52.0 - room))
             .show(ctx, |ui| {
                 let frame = Frame::new().fill(t.text).corner_radius(8).inner_margin(Margin::symmetric(14, 8));
                 frame.show(ui, |ui| ui.label(RichText::new(msg).color(t.paper)))

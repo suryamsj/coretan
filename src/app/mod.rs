@@ -10,10 +10,13 @@ mod panels;
 mod present;
 mod preview;
 mod settings;
+mod simulate;
 mod text_box;
 
 pub use dialogs::Dialog;
 pub use files::{Pending, Session};
+#[cfg(test)]
+pub use panels::palette::Drawer;
 pub use settings::Tab;
 
 use crate::command::Command;
@@ -45,6 +48,8 @@ pub struct App {
     pub library: Option<Library>,
     /// Presentasi yang lagi jalan.
     pub show: Option<present::Show>,
+    /// Simulasi beban yang lagi jalan.
+    pub sim: Option<simulate::Run>,
     /// `None` = tampilkan menu di dalam jendela.
     pub menu: Option<NativeMenu>,
     /// Klik menu native, dijalankan di awal frame berikutnya.
@@ -119,6 +124,7 @@ impl App {
             find: None,
             library: None,
             show: None,
+            sim: None,
             menu: None,
             queue: vec![],
             panel_focus: false,
@@ -186,6 +192,7 @@ impl App {
         self.keyboard(ui.ctx());
         let look = Look { theme: self.theme(), grid: self.prefs.grid, textures: &mut self.textures };
         self.canvas.show(ui, &mut self.editor, look);
+        self.show_simulation(ui, &self.theme());
     }
 
     fn sync_menu(&self, ctx: &Context) {

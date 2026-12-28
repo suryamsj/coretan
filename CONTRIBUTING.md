@@ -33,7 +33,7 @@ buat menjelaskan alasan, bukan mengulang isi kodenya.
 
 | Modul | Isi | Boleh pakai |
 | --- | --- | --- |
-| `domain` | Dokumen, elemen, katalog shape, geometri, tata letak otomatis | - |
+| `domain` | Dokumen, elemen, katalog shape dan logo, geometri, tata letak otomatis, mesin simulasi | - |
 | `command` | Daftar perintah, shortcut, susunan menu | - |
 | `lang` | Bahasa antarmuka dan terjemahannya | - |
 | `render` | Elemen jadi garis dan teks, efek coretan, font | `domain` |
@@ -62,6 +62,13 @@ Palet, ikon, export, dan sambungan konektor langsung ikut. Nama variannya tersim
 `.coretan`, jadi jangan diganti setelah dirilis. Naikkan `FORMAT_VERSION` juga, supaya versi
 lama kasih pesan yang jelas waktu membuka file baru.
 
+## Nambah logo
+
+Tambah satu baris di `src/domain/brand/marks.rs`, di kelompok yang cocok. Ambil jalurnya dari
+[Simple Icons](https://simpleicons.org) biar lisensinya jelas. `id`-nya tersimpan di file `.coretan`, jadi
+jangan diganti. Kalau namanya juga kata biasa ("Go", "Render"), masukin ke `COMMON` di `mod.rs` supaya
+nggak salah tebak.
+
 ## Nambah perintah menu
 
 Tambah varian di `Command` (`src/command.rs`), isi `label` dan `shortcut`, tambah terjemahannya, taruh di `MENUS`,
@@ -69,7 +76,7 @@ lalu tangani di `src/app/commands.rs`. Menu macOS, Windows, dan menu cadangan ik
 
 ## Nambah template
 
-Tambah fungsi di `src/templates/study.rs` atau `work.rs`, lalu daftarin di `ALL` (`mod.rs`). Yang bentuknya
+Tambah fungsi di `src/templates/study.rs`, `work.rs`, atau `system.rs` (yang siap disimulasikan), lalu daftarin di `ALL` (`mod.rs`). Yang bentuknya
 alur paling gampang ditulis sebagai teks Mermaid lewat `from_text`; yang posisinya khusus pakai `Board`.
 Isinya ditulis dua bahasa pakai `pick("Inggris", "Indonesia")`. Hasilnya kelihatan di `target/shots/template-*.png` setelah `cargo test`.
 

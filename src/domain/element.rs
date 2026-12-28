@@ -1,6 +1,8 @@
 //! Elemen di kanvas: shape, konektor, dan coretan bebas.
+use super::brand::Brand;
 use super::geometry::Geo;
 use super::shape::ShapeKind;
+use super::sim::Sim;
 use super::stack::Stack;
 use super::style::{Head, Route, Style};
 use egui::{Pos2, Rect, Vec2, emath::Rot2};
@@ -121,6 +123,12 @@ pub struct Element {
     /// Auto layout untuk isi kotak ini.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack: Option<Stack>,
+    /// Logo teknologi, id-nya di katalog `brand`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brand: Option<String>,
+    /// Cara kerjanya saat disimulasikan. `None` = ditebak.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sim: Option<Sim>,
     pub kind: Kind,
 }
 
@@ -129,6 +137,17 @@ fn is_zero(v: &f32) -> bool {
 }
 
 impl Element {
+    pub fn logo(&self) -> Option<&'static Brand> {
+        Brand::find(self.brand.as_deref()?)
+    }
+    /// Baris pertama tulisannya.
+    pub fn title(&self) -> &str {
+        self.text.lines().next().unwrap_or_default()
+    }
+    /// Boleh diberi logo: semua shape yang punya label.
+    pub fn takes_logo(&self) -> bool {
+        self.shape().is_some_and(|s| !matches!(s.0, ShapeKind::Text | ShapeKind::Image | ShapeKind::Lifeline))
+    }
     pub fn shape(&self) -> Option<(ShapeKind, Rect)> {
         match &self.kind {
             Kind::Shape { shape, rect, .. } => Some((*shape, *rect)),
