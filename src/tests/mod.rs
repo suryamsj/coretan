@@ -1,10 +1,13 @@
 //! Tes lewat aplikasi utuh tanpa jendela, plus alat bantunya.
 mod architecture;
 mod canvas;
+mod diagrams;
 mod files;
 mod geometry;
 mod import;
 mod interface;
+mod layout;
+mod present;
 mod screenshots;
 
 pub use crate::app::{App, Pending};

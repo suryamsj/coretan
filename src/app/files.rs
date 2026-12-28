@@ -1,9 +1,10 @@
 //! Buka, simpan, export, dan jaga-jaga supaya kerjaan nggak hilang.
 use super::App;
 use super::canvas::Canvas;
-use crate::domain::{Doc, Element, Id};
+use crate::domain::{Doc, Element, Id, Page};
 use crate::formats::{self, export, image_file};
 use crate::platform::recovery::Recovery;
+use crate::render::Scene;
 use egui::{Context, Pos2, Vec2, ViewportCommand};
 use std::path::{Path, PathBuf};
 
@@ -229,6 +230,10 @@ impl App {
             let svg = self.render_svg(only, background);
             svg.map(String::into_bytes).ok_or("Nothing to export yet".into())
         };
+        self.save_export(kind, ext, data);
+    }
+
+    fn save_export(&mut self, kind: &str, ext: &str, data: Result<Vec<u8>, String>) {
         let bytes = match data {
             Ok(b) => b,
             Err(e) => return self.notify(e),
@@ -241,6 +246,42 @@ impl App {
             Ok(()) => format!("Exported {}", file_name(&p)),
             Err(e) => format!("Could not export: {e}"),
         });
+    }
+
+    /// Semua halaman yang ada isinya.
+    pub fn render_pdf(&self, ctx: &Context) -> Result<Vec<u8>, String> {
+        let doc = &self.editor.doc;
+        let page_svg = |p: &Page| {
+            let mut scene = Scene::default();
+            scene.update(ctx, &p.elements);
+            let elems: Vec<&Element> = p.elements.iter().collect();
+            let opt = export::Options { background: false };
+            Some(self.exporter.svg(&elems, &scene, &doc.images, &opt)?.0)
+        };
+        let svgs: Vec<String> = doc.pages.iter().filter_map(page_svg).collect();
+        if svgs.is_empty() {
+            Err("Nothing to export yet".into())
+        } else {
+            self.exporter.pdf(&self.doc_name(), &svgs)
+        }
+    }
+
+    pub fn export_pdf(&mut self, ctx: &Context) {
+        self.editor.finish_edit();
+        let data = self.render_pdf(ctx);
+        self.save_export("PDF", "pdf", data);
+    }
+
+    /// Salin pilihan (atau sehalaman) sebagai gambar, siap ditempel di Word atau chat.
+    pub fn copy_image(&mut self, ctx: &Context) {
+        let png = self.render_png(!self.editor.selection.is_empty(), true);
+        match png.and_then(|b| image_file::to_color_image(&b)) {
+            Ok(img) => {
+                ctx.copy_image(img);
+                self.notify("Copied as an image");
+            }
+            Err(e) => self.notify(format!("Could not copy: {e}")),
+        }
     }
 
     // ---- cadangan dan penutupan ----

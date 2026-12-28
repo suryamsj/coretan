@@ -35,6 +35,11 @@ pub fn from_color_image(img: &ColorImage) -> Result<Vec<u8>, String> {
     encode_png(&DynamicImage::ImageRgba8(buf))
 }
 
+pub fn to_color_image(bytes: &[u8]) -> Result<ColorImage, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?.to_rgba8();
+    Ok(ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], &img))
+}
+
 fn rasterize(svg: &[u8]) -> Result<(Vec<u8>, Vec2), String> {
     let fonts = usvg::FontdbResolver::system();
     let res = usvg::Resolvers { font: &fonts, ..Default::default() };

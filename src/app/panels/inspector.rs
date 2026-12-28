@@ -1,5 +1,6 @@
 //! Sidebar kanan: gaya elemen terpilih, atau bawaan untuk elemen berikutnya.
 use crate::app::App;
+use crate::domain::layout::Flow;
 use crate::domain::*;
 use crate::editor::Edit;
 use crate::render::themed;
@@ -355,6 +356,16 @@ impl App {
             ];
             if let Some(v) = icon_choices(ui, &opts, None, t) {
                 self.editor.distribute(v);
+            }
+        }
+        if sel.iter().any(|e| e.connector().is_some_and(|c| c.a.bind.is_some() && c.b.bind.is_some())) {
+            heading(ui, "Tidy up", t);
+            let opts = [
+                (Flow::Down, Icon::Tidy { down: true }, "Tidy up, top to bottom"),
+                (Flow::Right, Icon::Tidy { down: false }, "Tidy up, left to right"),
+            ];
+            if let Some(flow) = icon_choices(ui, &opts, None, t) {
+                self.tidy(flow);
             }
         }
         heading(ui, "Group", t);

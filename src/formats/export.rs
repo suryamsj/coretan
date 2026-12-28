@@ -1,5 +1,6 @@
 //! Export SVG (teks tetap teks) dan PNG (SVG yang sama dirender resvg).
 use super::image_file::data_url;
+use super::pdf;
 use crate::domain::images::Images;
 use crate::domain::{Element, Font, Rgb};
 use crate::render::fonts::Fonts;
@@ -21,6 +22,7 @@ struct Face {
 pub struct Exporter {
     db: Arc<usvg::fontdb::Database>,
     faces: Vec<Face>,
+    pdf_fonts: pdf::Fonts,
 }
 
 fn hex([r, g, b]: Rgb) -> String {
@@ -53,9 +55,11 @@ impl Exporter {
     pub fn new(fonts: &Fonts) -> Self {
         let mut db = usvg::fontdb::Database::new();
         let mut faces = vec![];
+        let mut pdf_fonts = pdf::Fonts::default();
         for f in Font::ALL {
             let data = fonts.primary(*f);
             let bytes = (*data.font).as_ref().to_vec();
+            pdf_fonts.add(bytes.clone());
             let ids = db.load_font_source(usvg::fontdb::Source::Binary(Arc::new(bytes)));
             let info = ids.iter().filter_map(|i| db.face(*i)).find(|i| i.index == data.index);
             faces.push(Face {
@@ -66,8 +70,9 @@ impl Exporter {
         // Cadangan untuk glyph yang nggak ada di font utama (emoji, simbol).
         for data in fonts.defs.font_data.values() {
             db.load_font_data((*data.font).as_ref().to_vec());
+            pdf_fonts.add((*data.font).as_ref().to_vec());
         }
-        Self { db: Arc::new(db), faces }
+        Self { db: Arc::new(db), faces, pdf_fonts }
     }
 
     /// `None` kalau nggak ada yang bisa diexport.
@@ -157,6 +162,11 @@ impl Exporter {
         }
         s.push_str("</svg>\n");
         Some((s, r))
+    }
+
+    /// Satu halaman A4 per SVG.
+    pub fn pdf(&self, title: &str, svgs: &[String]) -> Result<Vec<u8>, String> {
+        pdf::write(title, svgs, &self.pdf_fonts)
     }
 
     pub fn png(&self, svg: &str, scale: f32) -> Result<Vec<u8>, String> {

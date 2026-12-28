@@ -38,6 +38,10 @@ pub enum Icon {
     Distribute {
         vertical: bool,
     },
+    /// Rapikan otomatis ke bawah, atau ke kanan.
+    Tidy {
+        down: bool,
+    },
     Group,
     Ungroup,
     Duplicate,
@@ -216,6 +220,15 @@ pub fn paint(p: &Painter, icon: Icon, r: Rect, color: Color32) {
                 pen.line(&if vertical { [(a.1, a.0), (b.1, b.0)] } else { [a, b] });
             }
             if vertical { pen.solid(0.2, 0.36, 0.6, 0.28) } else { pen.solid(0.36, 0.2, 0.28, 0.6) }
+        }
+        Icon::Tidy { down } => {
+            let turn = |x: f32, y: f32| if down { (x, y) } else { (y, x) };
+            for (x, y) in [(0.33, 0.02), (0.0, 0.66), (0.66, 0.66)] {
+                let (x, y) = turn(x, y);
+                pen.solid(x, y, 0.34, 0.32);
+            }
+            pen.line(&[turn(0.5, 0.34), turn(0.5, 0.5)]);
+            pen.line(&[turn(0.17, 0.66), turn(0.17, 0.5), turn(0.83, 0.5), turn(0.83, 0.66)]);
         }
         Icon::Group | Icon::Ungroup => {
             pen.solid(0.2, 0.2, 0.3, 0.3);

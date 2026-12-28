@@ -3,9 +3,14 @@ pub mod canvas;
 mod commands;
 mod dialogs;
 mod files;
+mod gallery;
 mod input;
 mod panels;
+mod present;
+mod preview;
+mod text_box;
 
+pub use dialogs::Dialog;
 pub use files::{Pending, Session};
 
 use crate::command::Command;
@@ -29,7 +34,9 @@ pub struct App {
     pub session: Session,
     pub panels: Panels,
     pub prefs: Prefs,
-    pub show_help: bool,
+    pub dialog: Option<Dialog>,
+    /// Presentasi yang lagi jalan.
+    pub show: Option<present::Show>,
     /// `None` = tampilkan menu di dalam jendela.
     pub menu: Option<NativeMenu>,
     /// Klik menu native, dijalankan di awal frame berikutnya.
@@ -71,7 +78,8 @@ impl App {
             session: Session::default(),
             panels: Panels::default(),
             prefs,
-            show_help: false,
+            dialog: None,
+            show: None,
             menu: None,
             queue: vec![],
             toast: None,
@@ -134,8 +142,13 @@ impl eframe::App for App {
         }
 
         let t = theme(self.prefs.dark);
-        self.show_panels(ui, &t);
-        egui::CentralPanel::no_frame().show(ui, |ui| self.show_canvas(ui));
+        if self.show.is_some() {
+            egui::CentralPanel::no_frame().show(ui, |ui| self.present(ui));
+        } else {
+            self.show_panels(ui, &t);
+            egui::CentralPanel::no_frame().show(ui, |ui| self.show_canvas(ui));
+            self.show_starters(&ctx);
+        }
         self.show_dialogs(&ctx, &t);
 
         self.keep_recovery(&ctx);

@@ -1,6 +1,7 @@
 //! Menjalankan perintah, dari mana pun datangnya.
-use super::{App, Pending};
+use super::{App, Dialog, Pending};
 use crate::command::{Command, Status};
+use crate::domain::layout::Flow;
 use egui::{Context, Event, ViewportCommand};
 
 /// Ketukan tombol yang setara, untuk perintah yang dimengerti kotak teks.
@@ -26,7 +27,17 @@ impl App {
     }
 
     pub fn has_dialog(&self) -> bool {
-        self.session.pending.is_some() || self.show_help
+        self.session.pending.is_some() || self.dialog.is_some() || self.show.is_some()
+    }
+
+    pub fn tidy(&mut self, flow: Flow) {
+        let whole = self.editor.selection.len() < 2;
+        if self.editor.tidy(flow) {
+            // Bentuk halamannya bisa berubah jauh, jadi tampilkan semuanya lagi.
+            self.editor.fit_next |= whole;
+        } else {
+            self.notify("Connect some shapes first, then tidy up");
+        }
     }
 
     pub fn status(&self, ctx: &Context, c: Command) -> Status {
@@ -37,6 +48,9 @@ impl App {
             Command::Undo | Command::Redo | Command::Cut | Command::Copy if typing => true,
             Command::Undo => ed.can_undo(),
             Command::Redo => ed.can_redo(),
+            Command::TidyDown | Command::TidyAcross => ed.elems().iter().any(|e| e.connector().is_some()),
+            Command::CopyImage => !ed.elems().is_empty(),
+            Command::ExportPdf | Command::Present => ed.doc.pages.iter().any(|p| !p.elements.is_empty()),
             Command::Cut
             | Command::Copy
             | Command::Duplicate
@@ -58,7 +72,9 @@ impl App {
             Command::Snap => ed.snap,
             _ => false,
         };
-        let enabled = usable && (!typing || c.while_typing()) && !self.has_dialog();
+        // Kotak teks di dalam dialog tetap butuh copy dan paste.
+        let free = !self.has_dialog() || typing && c.edits_text() || c == Command::Quit;
+        let enabled = usable && (!typing || c.while_typing()) && free;
         Status { enabled, checked }
     }
 
@@ -107,7 +123,14 @@ impl App {
             Command::LeftSidebar => self.prefs.left = !self.prefs.left,
             Command::RightSidebar => self.prefs.right = !self.prefs.right,
             Command::DarkMode => self.set_dark(ctx, !self.prefs.dark),
-            Command::Shortcuts => self.show_help = true,
+            Command::Shortcuts => self.dialog = Some(Dialog::Help),
+            Command::Templates => self.open_gallery(ctx),
+            Command::FromText => self.open_text_box(),
+            Command::CopyImage => self.copy_image(ctx),
+            Command::ExportPdf => self.export_pdf(ctx),
+            Command::Present => self.start_show(ctx),
+            Command::TidyDown => self.tidy(Flow::Down),
+            Command::TidyAcross => self.tidy(Flow::Right),
         }
     }
 }
