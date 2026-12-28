@@ -49,6 +49,10 @@ pub enum Icon {
     /// Laci semua bentuk.
     Shapes,
     Play,
+    Pause,
+    Close,
+    /// Garis denyut, untuk simulasi.
+    Pulse,
     Plus,
     Minus,
     Fit,
@@ -258,6 +262,17 @@ pub fn paint(p: &Painter, icon: Icon, r: Rect, color: Color32) {
             pen.arc((0.76, 0.76), 0.2, 0.0, 1.0);
         }
         Icon::Play => pen.closed(&[(0.22, 0.1), (0.88, 0.5), (0.22, 0.9)]),
+        Icon::Pause => {
+            pen.solid(0.2, 0.12, 0.2, 0.76);
+            pen.solid(0.6, 0.12, 0.2, 0.76);
+        }
+        Icon::Close => {
+            pen.line(&[(0.16, 0.16), (0.84, 0.84)]);
+            pen.line(&[(0.84, 0.16), (0.16, 0.84)]);
+        }
+        Icon::Pulse => {
+            pen.line(&[(0.0, 0.54), (0.24, 0.54), (0.38, 0.12), (0.6, 0.9), (0.74, 0.54), (1.0, 0.54)])
+        }
         Icon::Plus => {
             pen.line(&[(0.5, 0.14), (0.5, 0.86)]);
             pen.line(&[(0.14, 0.5), (0.86, 0.5)]);

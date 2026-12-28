@@ -52,6 +52,8 @@ pub enum Command {
     Indonesian,
     Present,
     PresentSteps,
+    Simulate,
+    LogosByName,
     Shortcuts,
 }
 
@@ -130,6 +132,8 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Line,
             Do(TidyDown),
             Do(TidyAcross),
+            Line,
+            Do(LogosByName),
         ],
     ),
     (
@@ -152,6 +156,8 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Line,
             Do(Present),
             Do(PresentSteps),
+            Line,
+            Toggle(Simulate),
         ],
     ),
     ("Help", &[Do(Shortcuts)]),
@@ -218,6 +224,8 @@ impl Command {
             Indonesian => "Bahasa Indonesia",
             Present => "Present",
             PresentSteps => "Present step by step",
+            Simulate => "Simulate load",
+            LogosByName => "Add logos by name",
             Shortcuts => "Keyboard shortcuts",
         }
     }
@@ -254,6 +262,7 @@ impl Command {
             FromText => (true, Key::T),
             ExportPdf => (false, Key::P),
             Present => (true, Key::P),
+            Simulate => (false, Key::R),
             ZoomIn => (false, Key::Equals),
             ZoomOut => (false, Key::Minus),
             ZoomReset => (false, Key::Num0),
@@ -262,7 +271,9 @@ impl Command {
             LeftSidebar => (false, Key::B),
             RightSidebar => (true, Key::B),
             RemoveAutoLayout | InsertImage | SaveTemplate | ExportPng | ExportPngTransparent | ExportSvg
-            | Delete | Snap | DarkMode | PresentSteps | English | Indonesian | Shortcuts => return None,
+            | Delete | Snap | DarkMode | PresentSteps | LogosByName | English | Indonesian | Shortcuts => {
+                return None;
+            }
         };
         let shift = if shift { Modifiers::SHIFT } else { Modifiers::NONE };
         Some(KeyboardShortcut::new(Modifiers::COMMAND | shift, key))

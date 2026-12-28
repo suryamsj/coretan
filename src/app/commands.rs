@@ -2,8 +2,7 @@
 use super::{App, Dialog, Pending, Tab};
 use crate::command::{Command, Status};
 use crate::domain::layout::Flow;
-use crate::lang::Lang;
-use crate::lang::tr;
+use crate::lang::{Lang, tr, trf};
 use egui::{Context, Event, ViewportCommand};
 
 /// Ketukan tombol yang setara, untuk perintah yang dimengerti kotak teks.
@@ -53,6 +52,8 @@ impl App {
             Command::AutoLayout => ed.selected().any(crate::domain::stackable),
             Command::RemoveAutoLayout => ed.selected().any(|e| e.stack.is_some()),
             Command::TidyDown | Command::TidyAcross => ed.elems().iter().any(|e| e.connector().is_some()),
+            Command::Simulate => self.sim.is_some() || ed.elems().iter().any(|e| e.connector().is_some()),
+            Command::LogosByName => !ed.elems().is_empty(),
             Command::SaveTemplate => self.library.is_some() && !ed.elems().is_empty(),
             Command::CopyImage | Command::CopyMermaid => !ed.elems().is_empty(),
             Command::ExportPdf | Command::Present | Command::PresentSteps => {
@@ -79,6 +80,7 @@ impl App {
             Command::English => self.prefs.lang == Lang::English,
             Command::Indonesian => self.prefs.lang == Lang::Indonesian,
             Command::Snap => ed.snap,
+            Command::Simulate => self.sim.is_some(),
             _ => false,
         };
         // Kotak teks di dalam dialog tetap butuh copy dan paste.
@@ -145,6 +147,15 @@ impl App {
             Command::ExportPdf => self.export_pdf(ctx),
             Command::Present => self.start_show(ctx, false),
             Command::PresentSteps => self.start_show(ctx, true),
+            Command::Simulate => self.toggle_simulation(),
+            Command::LogosByName => {
+                let text = match self.editor.logos_by_name() {
+                    0 => tr("No shape is named after a logo Coretan knows").to_owned(),
+                    1 => tr("Added 1 logo").to_owned(),
+                    n => trf("Added {} logos", &[&n]),
+                };
+                self.notify(text);
+            }
             Command::AutoLayout => {
                 self.editor.wrap_in_stack();
             }

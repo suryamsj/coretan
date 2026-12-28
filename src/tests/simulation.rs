@@ -1,0 +1,293 @@
+//! Simulasi beban dan logo teknologi.
+use super::*;
+use crate::command::Command;
+use crate::domain::brand::{BRANDS, Brand};
+use crate::domain::sim::{Engine, Level, Link, Network, NodeState, Role, Sim, limit};
+use crate::templates;
+
+/// Jaringan dari daftar komponen dan panah `(dari, ke)`. Id komponen = urutannya.
+fn net(nodes: &[Sim], links: &[(usize, usize)]) -> Network {
+    let link =
+        |(i, (from, to)): (usize, &(usize, usize))| Link { id: 100 + i as Id, from: *from, to: vec![*to] };
+    Network {
+        nodes: nodes.iter().enumerate().map(|(i, s)| (i as Id, *s)).collect(),
+        links: links.iter().enumerate().map(link).collect(),
+    }
+}
+
+fn run(net: Network, load: f32, seconds: f64) -> Engine {
+    let mut e = Engine::new(net, load);
+    (0..(seconds * 20.0) as usize).for_each(|_| e.advance(0.05));
+    e
+}
+
+fn state(e: &Engine, i: Id) -> NodeState {
+    e.nodes().find(|n| n.0 == i).unwrap().1
+}
+
+fn d(role: Role) -> Sim {
+    role.defaults()
+}
+
+fn near(a: f32, b: f32, tolerance: f32) {
+    assert!((a - b).abs() <= b.abs() * tolerance, "{a} harusnya sekitar {b}");
+}
+
+const CHAIN: [(usize, usize); 2] = [(0, 1), (1, 2)];
+
+#[test]
+fn light_load_matches_the_arithmetic() {
+    let e = run(net(&[d(Role::Client), d(Role::Service), d(Role::Database)], &CHAIN), 50.0, 20.0);
+    near(e.total().done, 50.0, 0.25);
+    assert_eq!(e.total().failed, 0.0);
+    // 50 per detik x 30 ms = 1,5 dari 6 slot.
+    near(state(&e, 2).busy, 0.25, 0.35);
+    assert!(e.total().p99 > 60.0 && e.total().p99 < 260.0, "{}", e.total().p99);
+    assert_eq!(e.culprit(), None);
+}
+
+/// Database yang habis kapasitasnya membatasi semuanya, dan dialah yang ditunjuk, bukan API-nya.
+#[test]
+fn overload_backs_up_and_names_the_culprit() {
+    let e = run(net(&[d(Role::Client), d(Role::Service), d(Role::Database)], &CHAIN), 600.0, 20.0);
+    near(e.total().done, 200.0, 0.1);
+    near(state(&e, 2).busy, 1.0, 0.03);
+    assert_eq!(state(&e, 1).level(), Level::Full);
+    assert_eq!(e.culprit(), Some(2));
+    assert!(e.total().failed > 200.0);
+    // Dua kali slot, dua kali hasilnya.
+    let wide = Sim { copies: 2, ..d(Role::Database) };
+    let service = Sim { copies: 4, ..d(Role::Service) };
+    let e = run(net(&[d(Role::Client), service, wide], &CHAIN), 600.0, 20.0);
+    near(e.total().done, 400.0, 0.1);
+}
+
+#[test]
+fn cache_takes_load_off_the_database() {
+    // Dua cara menggambarnya: cache di samping database, atau di depannya.
+    let parts = [d(Role::Client), d(Role::Service), d(Role::Cache), d(Role::Database)];
+    for links in [&[(0, 1), (1, 3), (1, 2)], &[(0, 1), (1, 2), (2, 3)]] {
+        let e = run(net(&parts, links), 500.0, 20.0);
+        near(e.total().done, 500.0, 0.1);
+        near(state(&e, 3).stats.done, 100.0, 0.25);
+    }
+}
+
+#[test]
+fn queue_lets_the_caller_go_and_keeps_the_work() {
+    let parts = [d(Role::Client), d(Role::Service), d(Role::Queue), d(Role::Worker)];
+    let e = run(net(&parts, &[(0, 1), (1, 2), (2, 3)]), 100.0, 20.0);
+    near(e.total().done, 100.0, 0.2);
+    assert!(e.total().p99 < 120.0, "{}", e.total().p99);
+    // Worker cuma sanggup 40 per detik, sisanya menumpuk.
+    near(state(&e, 3).stats.done, 40.0, 0.15);
+    near(state(&e, 2).waiting as f32, 1200.0, 0.2);
+    assert_eq!(e.culprit(), Some(3));
+}
+
+#[test]
+fn balancer_shares_and_limiter_holds_back() {
+    let parts = [d(Role::Client), d(Role::Balancer), d(Role::Service), d(Role::Service)];
+    let e = run(net(&parts, &[(0, 1), (1, 2), (1, 3)]), 200.0, 10.0);
+    near(state(&e, 2).stats.done, 100.0, 0.2);
+    near(state(&e, 3).stats.done, 100.0, 0.2);
+    let e = run(net(&[d(Role::Client), d(Role::Limiter), d(Role::Service)], &CHAIN), 400.0, 10.0);
+    near(e.total().done, 100.0, 0.1);
+    near(e.total().failed, 300.0, 0.15);
+}
+
+/// Panah melingkar dan queue yang saling mengisi nggak bikin mesinnya macet.
+#[test]
+fn loops_end() {
+    let parts = [d(Role::Client), d(Role::Service), d(Role::Service), d(Role::Queue), d(Role::Queue)];
+    let links = [(0, 1), (1, 2), (2, 1), (2, 3), (3, 4), (4, 3)];
+    let start = std::time::Instant::now();
+    let e = run(net(&parts, &links), 200.0, 5.0);
+    near(e.total().done, 200.0, 0.2);
+    assert!(start.elapsed().as_secs() < 20);
+}
+
+#[test]
+fn changing_numbers_keeps_it_running() {
+    let parts = [d(Role::Client), d(Role::Service), d(Role::Database)];
+    let mut e = run(net(&parts, &CHAIN), 400.0, 10.0);
+    let faster = Sim { slots: 40, ..parts[2] };
+    e.follow(net(&[parts[0], parts[1], faster], &CHAIN));
+    assert!(e.now > 9.0);
+    (0..200).for_each(|_| e.advance(0.05));
+    near(e.total().done, 400.0, 0.1);
+    e.follow(net(&parts[..2], &CHAIN[..1]));
+    assert_eq!(e.now, 0.0);
+}
+
+#[test]
+fn logos_are_found_by_name() {
+    let named = |s: &str| Brand::named_in(s).map(|b| b.id);
+    assert_eq!(named("PostgreSQL utama"), Some("postgresql"));
+    assert_eq!(named("Redis cache"), Some("redis"));
+    assert_eq!(named("GitHub Actions"), Some("github-actions"));
+    assert_eq!(named("Go"), Some("go"));
+    // Kata biasa di tengah kalimat bukan nama teknologi.
+    for s in ["Ready to go", "Render the page", "Kirim email", ""] {
+        assert_eq!(named(s), None, "{s}");
+    }
+    for (i, b) in BRANDS.iter().enumerate() {
+        assert!(BRANDS[..i].iter().all(|o| o.id != b.id), "dobel: {}", b.id);
+    }
+}
+
+fn store() -> Doc {
+    let mut doc = Doc::default();
+    let t = templates::ALL.iter().find(|t| t.name.contains("simulate")).unwrap();
+    doc.pages[0].elements = (t.build)(&Style { sketch: 0, font: Font::Sans, ..Style::default() });
+    doc
+}
+
+fn by_text(h: &H, text: &str) -> Id {
+    h.state().editor.elems().iter().find(|e| e.text == text).unwrap().id
+}
+
+#[test]
+fn limit_finds_what_gives_first() {
+    let doc = store();
+    let elems = &doc.pages[0].elements;
+    let l = limit(&Network::read(elems));
+    let name = &elems.iter().find(|e| Some(e.id) == l.gives).unwrap().text;
+    assert_eq!(name, "PostgreSQL");
+    // Setengah katalog (20% lolos dari cache) + setengah pesanan = 0,6 query per request, 200 per detik.
+    near(l.load, 333.0, 0.15);
+}
+
+#[test]
+fn arrows_into_a_box_reach_everything_inside() {
+    let mut doc = Doc::default();
+    let t = templates::ALL.iter().find(|t| t.name == "System architecture").unwrap();
+    doc.pages[0].elements = (t.build)(&Style::default());
+    let elems = &doc.pages[0].elements;
+    let net = Network::read(elems);
+    let id = |s: &str| elems.iter().find(|e| e.text == s).unwrap().id;
+    let ix = |s: &str| net.nodes.iter().position(|n| n.0 == id(s)).unwrap();
+    assert_eq!(net.nodes.len(), 7);
+    let out = net.links.iter().find(|l| l.from == ix("Load balancer")).unwrap();
+    let mut to = out.to.clone();
+    to.sort();
+    let mut both = vec![ix("Orders API"), ix("Accounts API")];
+    both.sort();
+    assert_eq!(to, both);
+    assert_eq!(net.sources(), [ix("Users")]);
+}
+
+#[test]
+fn simulating_in_the_app() {
+    let mut h = harness(store());
+    h.state_mut().editor.fit(false);
+    h.state_mut().queue.push(Command::Simulate);
+    h.run_steps(5);
+    h.state_mut().sim.as_mut().unwrap().engine.load = 600.0;
+    h.run_steps(300);
+    let db = by_text(&h, "PostgreSQL");
+    assert_eq!(h.state().sim.as_ref().unwrap().engine.culprit(), Some(db));
+    assert!(!h.state().editor.has_unsaved_changes(), "cuma menonton nggak mengubah dokumen");
+    shot(&mut h, "simulate.png");
+
+    // Mengubah angkanya langsung terasa, dan bisa diurungkan.
+    h.state_mut().editor.selection = vec![db];
+    h.run_steps(2);
+    assert!(h.query_all_by_label("Slots").count() > 0);
+    shot(&mut h, "simulate-form.png");
+    let e = h.state_mut().editor.get_mut(db).unwrap();
+    e.sim = Some(Sim { copies: 6, ..Role::Database.defaults() });
+    h.run_steps(300);
+    assert_ne!(h.state().sim.as_ref().unwrap().engine.culprit(), Some(db));
+    assert!(h.state().editor.can_undo());
+    h.get_by_label("Find the limit").click();
+    h.run_steps(3);
+    h.state_mut().queue.push(Command::DarkMode);
+    h.run_steps(3);
+    shot(&mut h, "simulate-dark.png");
+
+    h.get_by_label("Pause").click();
+    h.run_steps(2);
+    let now = h.state().sim.as_ref().unwrap().engine.now;
+    h.run_steps(5);
+    assert_eq!(h.state().sim.as_ref().unwrap().engine.now, now);
+    h.get_by_label("Stop simulating").click();
+    h.run_steps(2);
+    assert!(h.state().sim.is_none());
+}
+
+#[test]
+fn nothing_to_simulate_says_so() {
+    let mut h = harness(Doc::default());
+    shape(&mut h, ShapeKind::Rounded, 0.0, 0.0, 160.0, 80.0);
+    h.state_mut().toggle_simulation();
+    assert!(h.state().sim.is_none());
+}
+
+#[test]
+fn logos_from_the_drawer_and_the_panel() {
+    let mut h = harness(Doc::default());
+    h.state_mut().prefs.left = true;
+    h.state_mut().panels.drawer = crate::app::Drawer::Tech;
+    h.run_steps(3);
+    shot(&mut h, "tech.png");
+    h.state_mut().panels.search = "laravel".into();
+    h.run_steps(2);
+    h.get_by_label("Laravel").click();
+    h.run_steps(2);
+    click(&mut h, pos2(300.0, 100.0));
+    h.run_steps(2);
+    let e = h.state().editor.elems()[0].clone();
+    assert_eq!((e.brand.as_deref(), e.text.as_str()), (Some("laravel"), "Laravel"));
+    assert_eq!(e.shape().unwrap().1.size(), vec2(180.0, 80.0));
+
+    // Disarankan dari namanya, dan dipasang ke semuanya sekaligus.
+    let id = shape(&mut h, ShapeKind::Cylinder, 0.0, 200.0, 120.0, 120.0);
+    h.state_mut().editor.get_mut(id).unwrap().text = "MySQL".into();
+    h.state_mut().editor.selection = vec![id];
+    h.run_steps(2);
+    h.get_by_label("Use the MySQL logo").click();
+    h.run_steps(2);
+    assert_eq!(h.state().editor.get(id).unwrap().brand.as_deref(), Some("mysql"));
+    h.get_all_by_label("Logo").last().unwrap().click();
+    h.run_steps(3);
+    shot(&mut h, "logo-picker.png");
+    let id = shape(&mut h, ShapeKind::Server, 200.0, 200.0, 80.0, 100.0);
+    h.state_mut().editor.get_mut(id).unwrap().text = "Ubuntu server".into();
+    h.state_mut().editor.selection.clear();
+    assert_eq!(h.state_mut().editor.logos_by_name(), 1);
+}
+
+/// Logo ikut tersimpan, ikut diexport, dan tampil di semua macam shape.
+#[test]
+fn logos_everywhere() {
+    let mut h = harness(Doc::default());
+    use ShapeKind::*;
+    let kinds = [Rounded, Cylinder, Server, Card, Ellipse, Diamond, Cloud, Hexagon, Gear, Queue];
+    for (i, k) in kinds.into_iter().enumerate() {
+        let (x, y) = ((i % 5) as f32 * 240.0, (i / 5) as f32 * 220.0);
+        let size = k.default_size();
+        let id = shape(&mut h, k, x, y, size.x, size.y);
+        let e = h.state_mut().editor.get_mut(id).unwrap();
+        e.brand = Some(["react", "postgresql", "docker", "mysql", "github"][i % 5].into());
+        e.text = ["React app", "PostgreSQL", "Docker", "users\nid: int PK", "GitHub"][i % 5].into();
+        e.style.font_size = 16.0;
+        if i == 5 {
+            e.text.clear();
+        }
+        if i == 7 {
+            e.angle = 0.3;
+        }
+    }
+    h.run_steps(2);
+    h.state_mut().editor.fit(false);
+    h.run_steps(2);
+    shot(&mut h, "logos.png");
+    std::fs::write(shots().join("logos-export.png"), h.state().render_png(false, true).unwrap()).unwrap();
+    h.state_mut().queue.push(Command::DarkMode);
+    h.run_steps(3);
+    shot(&mut h, "logos-dark.png");
+    let doc = &h.state().editor.doc;
+    let back: Doc = serde_json::from_str(&serde_json::to_string(doc).unwrap()).unwrap();
+    assert!(back == *doc);
+}

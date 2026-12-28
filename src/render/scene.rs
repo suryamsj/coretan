@@ -2,6 +2,7 @@
 //! jadi hasil export selalu sama persis dengan yang di layar.
 use super::rough::{Rng, hachure, stroke_path};
 use super::text::{layout, text_prims};
+use crate::domain::brand::Brand;
 use crate::domain::geometry::{self, Spot};
 use crate::domain::*;
 use egui::{Align2, Context, Pos2, Rect, Vec2, pos2, vec2};
@@ -24,6 +25,11 @@ pub enum Prim {
     /// `rect` belum diputar; rotasinya ikut `Cached::rot`.
     Image {
         key: String,
+        rect: Rect,
+    },
+    /// Logo teknologi; seperti `Image`, `rect` belum diputar.
+    Logo {
+        brand: &'static Brand,
         rect: Rect,
     },
     Stroke {
@@ -129,11 +135,13 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
             for p in &paths {
                 stroke_path(&mut out, &mut rng, st, p);
             }
+            let (logo, area) = label_layout(ctx, e, &e.text).unwrap_or((None, *rect));
+            if let (Some(rect), Some(brand)) = (logo, e.logo()) {
+                out.push(Prim::Logo { brand, rect });
+            }
             if !e.text.is_empty() {
-                let area = shape.label_rect(*rect);
                 label = match shape {
                     _ if e.stack.is_some() => {
-                        let area = e.title_area().unwrap_or(area);
                         text_prims(ctx, &mut out, st, &e.text, area, Align2::LEFT_TOP, area.width())
                     }
                     ShapeKind::Text => {
@@ -207,6 +215,52 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
         bounds = geometry::rotated_aabb(bounds, rot.1, rot.0);
     }
     Cached { elem: e.clone(), sa, sb, path, prims: out, bounds, label, rot }
+}
+
+/// Tempat logo dan tulisan `text` di dalam shape. Tanpa logo, tulisannya memakai seluruh area label.
+pub fn label_layout(ctx: &Context, e: &Element, text: &str) -> Option<(Option<Rect>, Rect)> {
+    let (kind, rect) = e.shape()?;
+    let font = e.style.font_size;
+    let stack = e.title_area();
+    let area = stack.unwrap_or_else(|| kind.label_rect(rect));
+    if e.logo().is_none() {
+        return Some((None, area));
+    }
+    let square = |center: Pos2, side: f32| Rect::from_center_size(center, Vec2::splat(side.max(4.0)));
+    if kind == ShapeKind::Card {
+        let side = title_height(&e.style) * 0.62;
+        let middle = rect.min + vec2(CELL + side / 2.0, title_height(&e.style) / 2.0);
+        return Some((Some(square(middle, side)), area));
+    }
+    let gap = font * 0.5;
+    if stack.is_some() {
+        let side = font * 1.25;
+        let logo = square(area.min + Vec2::splat(side / 2.0), side);
+        let rest = Rect::from_min_max(pos2(logo.max.x + gap, area.min.y), area.max);
+        return Some(((!text.is_empty()).then_some(logo), rest));
+    }
+    if text.is_empty() {
+        return Some((Some(square(area.center(), area.size().min_elem() * 0.8)), area));
+    }
+    let size = |wrap: f32| layout(ctx, &e.style, text, wrap).size();
+    let below = kind.label_below();
+    let side = if below { font * 1.25 } else { (font * 1.8).min(area.height()) };
+    let room = area.width() - side - gap;
+    // Kata yang nggak muat di samping logo bakal terpenggal, jadi logonya pindah ke atas.
+    let word = text.split_whitespace().map(|w| text_width(ctx, &e.style, w)).fold(0.0, f32::max);
+    if below || area.width() > area.height() * 1.3 && word <= room {
+        // Berdampingan: logo dan tulisan ditengahkan sebagai satu kesatuan.
+        let t = size(room);
+        let left = area.center().x - (side + gap + t.x) / 2.0;
+        let y = if below { area.min.y + (font * 1.3).max(side) / 2.0 } else { area.center().y };
+        let words = Rect::from_min_size(pos2(left + side + gap, area.min.y), vec2(t.x + 1.0, area.height()));
+        return Some((Some(square(pos2(left + side / 2.0, y), side)), words));
+    }
+    let t = size(area.width());
+    let side = (area.height() - t.y - gap).min(font * 2.4).min(area.width() * 0.8).max(font * 0.8);
+    let top = area.center().y - (side + gap + t.y) / 2.0;
+    let words = Rect::from_min_size(pos2(area.min.x, top + side + gap), vec2(area.width(), t.y));
+    Some((Some(square(pos2(area.center().x, top + side / 2.0), side)), words))
 }
 
 /// Judul di tengah, lalu tiap kolom: nama, tipe, dan tanda kunci di kanan.

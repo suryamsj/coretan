@@ -45,9 +45,9 @@ impl Canvas {
                 ed.drop_into_stack(id);
                 ed.start_edit(id);
             }
-            Tool::Shape(k) => {
+            tool @ (Tool::Shape(_) | Tool::Logo(_) | Tool::Part(_)) => {
                 let start = ed.snapped(p);
-                let id = ed.add_shape(k, Rect::from_min_size(start, Vec2::ZERO));
+                let Some(id) = ed.add_stamp(tool, Rect::from_min_size(start, Vec2::ZERO)) else { return };
                 ed.selection = vec![id];
                 self.drag = Drag::Create { id, start };
             }

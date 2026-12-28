@@ -112,6 +112,8 @@ pub fn read(v: &Value) -> Result<Imported, String> {
             image: None,
             step: None,
             stack: None,
+            brand: None,
+            sim: None,
             kind: shape(ShapeKind::Rect),
         };
         let pts = || -> Vec<Pos2> {

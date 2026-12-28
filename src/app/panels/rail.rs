@@ -45,7 +45,7 @@ impl App {
             }
             POINTERS.iter().for_each(|e| self.tool_button(ui, t, e, size));
             divider(ui, t, size.x);
-            SHAPES.iter().for_each(|k| self.shape_button(ui, *k, t, size));
+            SHAPES.iter().for_each(|k| self.stamp_button(ui, Tool::Shape(*k), t, size));
             let c = Command::LeftSidebar;
             let key = c.shortcut().map(|s| ctx.format_shortcut(&s)).unwrap_or_default();
             let more = IconButton::new(Icon::Shapes, c.label()).key(&key).size(size).tinted(self.prefs.left);

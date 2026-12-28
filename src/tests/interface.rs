@@ -57,13 +57,13 @@ fn panels_float_and_hide() {
     let mut h = harness(demo());
     let slim = h.state().editor.viewport;
     // Panel gaya baru muncul kalau ada yang dipilih.
-    assert!(h.query_by_label("Fill").is_none() && h.query_by_label("Find a shape").is_none());
+    assert!(h.query_by_label("Fill").is_none() && h.query_by_label("Find a shape or logo").is_none());
     h.state_mut().editor.selection = vec![2];
     h.run_steps(3);
     assert!(h.query_by_label("Fill").is_some());
     h.get_by_label("Shapes sidebar").click();
     h.run_steps(3);
-    assert!(h.query_by_label("Find a shape").is_some());
+    assert!(h.query_by_label("Find a shape or logo").is_some());
     assert!(h.state().editor.viewport.min.x > slim.min.x + 100.0);
     h.key_press_modifiers(Modifiers::COMMAND, Key::B);
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::B);
@@ -81,7 +81,7 @@ fn panels_block_the_canvas() {
     h.state_mut().editor.tool = Tool::Shape(ShapeKind::Rect);
     h.state_mut().prefs.left = true;
     h.run_steps(3);
-    let p = h.get_by_label("Find a shape").rect().center() + vec2(0.0, 400.0);
+    let p = h.get_by_label("Find a shape or logo").rect().center() + vec2(0.0, 400.0);
     drag_screen(&mut h, p, p + vec2(30.0, 20.0));
     assert!(h.state().editor.elems().is_empty());
 }
@@ -126,7 +126,7 @@ fn palette_search_and_drop() {
     let mut h = harness(Doc::default());
     h.get_by_label("Shapes sidebar").click();
     h.run_steps(3);
-    h.get_by_label("Find a shape").click();
+    h.get_by_label("Find a shape or logo").click();
     h.step();
     h.event(Event::Text("datab".into()));
     h.run_steps(2);

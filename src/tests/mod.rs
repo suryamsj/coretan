@@ -12,6 +12,7 @@ mod layout;
 mod present;
 mod routing;
 mod screenshots;
+mod simulation;
 mod stacks;
 mod tables;
 
@@ -112,6 +113,8 @@ pub fn demo() -> Doc {
             image: None,
             step: None,
             stack: None,
+            brand: None,
+            sim: None,
             kind,
         });
         n

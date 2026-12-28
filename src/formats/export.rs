@@ -138,6 +138,15 @@ impl Exporter {
                         ),
                         None => Ok(()),
                     },
+                    Prim::Logo { brand, rect } => writeln!(
+                        s,
+                        "<g{turn}><path transform=\"translate({:.2} {:.2}) scale({:.5})\" fill=\"{}\" d=\"{}\"/></g>",
+                        rect.min.x,
+                        rect.min.y,
+                        rect.width() / brand.view,
+                        hex(brand.color),
+                        brand.path
+                    ),
                     Prim::Stroke { pts, closed, width, color } => writeln!(
                         s,
                         "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{width:.2}\"/>",

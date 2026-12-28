@@ -2,6 +2,7 @@
 use crate::app::App;
 use crate::command::Command;
 use crate::domain::layout::Flow;
+use crate::domain::sim::Sim;
 use crate::domain::*;
 use crate::editor::Edit;
 use crate::lang::{tr, trf};
@@ -304,6 +305,13 @@ impl App {
         {
             ui.push_id(e.id, |ui| self.columns(ui, e.id, t));
         }
+        if let [e] = &sel[..]
+            && self.sim.is_some()
+            && Sim::of(e).is_some()
+        {
+            ui.push_id(("sim", e.id), |ui| self.sim_form(ui, e, t));
+            ui.separator();
+        }
         form.color(ui);
         if shapes {
             form.fill(ui);
@@ -314,6 +322,11 @@ impl App {
         }
         if form.any(|e| !matches!(e.kind, Kind::Draw { .. })) {
             form.text(ui);
+        }
+        if let [e] = &sel[..]
+            && e.takes_logo()
+        {
+            self.logo_row(ui, e, t);
         }
         form.connector(ui);
         if sel.len() > 1 {

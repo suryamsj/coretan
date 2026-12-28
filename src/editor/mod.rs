@@ -7,6 +7,7 @@ mod history;
 mod labels;
 mod pages;
 mod stack;
+mod stamp;
 mod table;
 mod tidy;
 mod viewport;
@@ -16,6 +17,7 @@ pub use labels::Editing;
 pub use viewport::GRID;
 
 use crate::domain::images::{self, Blob};
+use crate::domain::sim::Role;
 use crate::domain::*;
 use crate::render::{Scene, View};
 pub use arrange::Edit;
@@ -29,6 +31,10 @@ pub enum Tool {
     Select,
     Hand,
     Shape(ShapeKind),
+    /// Kartu berisi logo; isinya id di katalog.
+    Logo(&'static str),
+    /// Komponen yang siap disimulasikan.
+    Part(Role),
     Arrow,
     Line,
     Draw,
@@ -147,6 +153,8 @@ impl Editor {
             image: None,
             step: None,
             stack: None,
+            brand: None,
+            sim: None,
             kind,
         });
         id

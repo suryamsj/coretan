@@ -1,5 +1,6 @@
 //! Diagram sebagai graf: shape, sambungan, dan kotak pengelompok. Posisinya dihitung otomatis.
 use crate::domain::layout::{Flow, Track, arrange};
+use crate::domain::sim::Sim;
 use crate::domain::*;
 use egui::{Pos2, Rect, Vec2, vec2};
 
@@ -11,6 +12,9 @@ pub struct Node {
     /// `None` = pas dengan tulisannya.
     pub size: Option<Vec2>,
     pub group: Option<usize>,
+    /// Id logo di katalog `brand`.
+    pub brand: Option<&'static str>,
+    pub sim: Option<Sim>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -48,7 +52,7 @@ pub struct Diagram {
 
 impl Node {
     pub fn new(shape: ShapeKind, text: impl Into<String>) -> Self {
-        Self { shape, text: text.into(), fill: None, size: None, group: None }
+        Self { shape, text: text.into(), fill: None, size: None, group: None, brand: None, sim: None }
     }
     pub fn fill(mut self, c: Rgb) -> Self {
         self.fill = Some(c);
@@ -133,7 +137,8 @@ fn fitted(n: &Node) -> Vec2 {
     let line = lines().map(chars).fold(0.0, f32::max) * FONT * GLYPH;
     let want = line.min(200.0).max(word);
     let rows: f32 = lines().map(|l| (chars(l) * FONT * GLYPH / want.max(1.0) * 1.1).ceil().max(1.0)).sum();
-    let want = vec2(want, rows * FONT * 1.35);
+    let logo = if n.brand.is_some() { FONT * 2.3 } else { 0.0 };
+    let want = vec2(want + logo, rows * FONT * 1.35);
     let mut size = vec2(even(start.x * 0.75), even(start.y * 0.7));
     // Tiap shape menyisakan ruang tulisan yang beda, jadi dibesarkan sampai muat.
     for _ in 0..200 {
@@ -272,6 +277,8 @@ impl Diagram {
             image: None,
             step: None,
             stack: None,
+            brand: None,
+            sim: None,
             kind,
         };
         let (mut boxes, mut shapes, mut links) = (vec![], vec![], vec![]);
@@ -296,7 +303,8 @@ impl Diagram {
                         (st.font, st.font_size) = (Font::Mono, CARD_FONT);
                     }
                     let kind = Kind::Shape { shape: n.shape, rect: *rect, wrap: false };
-                    shapes.push(make(id(*spot), st, &n.text, kind));
+                    let made = make(id(*spot), st, &n.text, kind);
+                    shapes.push(Element { brand: n.brand.map(str::to_owned), sim: n.sim, ..made });
                 }
             }
         }
@@ -326,8 +334,9 @@ impl Diagram {
     }
 }
 
-/// Ruang untuk tulisan di bawah shape ikon.
+/// Ruang untuk tulisan di bawah shape ikon, dan untuk angka simulasinya.
 fn below(n: &Node) -> Vec2 {
-    let lines = n.text.lines().count() as f32;
-    if n.shape.label_below() && lines > 0.0 { vec2(0.0, even(lines * FONT * 1.35)) } else { Vec2::ZERO }
+    let lines = if n.shape.label_below() { n.text.lines().count() as f32 } else { 0.0 };
+    let card = if n.sim.is_some() { 60.0 } else { 0.0 };
+    vec2(0.0, even(lines * FONT * 1.35) + card)
 }

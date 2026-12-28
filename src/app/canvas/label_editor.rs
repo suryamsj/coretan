@@ -2,6 +2,7 @@
 use crate::domain::geometry;
 use crate::domain::*;
 use crate::editor::Editor;
+use crate::render::scene::label_layout;
 use crate::render::text::{family, layout};
 use crate::render::themed;
 use crate::ui::widgets::name;
@@ -24,7 +25,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
         Kind::Shape { shape: ShapeKind::Card, rect, .. } => (rect.shrink2(vec2(10.0, 5.0)), Align::Min),
         Kind::Shape { .. } if e.stack.is_some() => (e.title_area().unwrap_or(Rect::ZERO), Align::Min),
         Kind::Shape { shape, rect, .. } => {
-            let a = shape.label_rect(*rect);
+            // Dengan logo, kotaknya cuma sepanjang tulisannya; dilebihkan supaya huruf berikutnya muat.
+            let a = match label_layout(&ctx, &e, &edit.text) {
+                Some((Some(_), a)) => a.expand2(vec2(e.style.font_size, 0.0)),
+                _ => shape.label_rect(*rect),
+            };
             let s = size(a.width());
             let y = if shape.label_below() { a.min.y } else { a.center().y - s.y / 2.0 };
             (Rect::from_min_size(pos2(a.min.x, y), vec2(a.width(), s.y)), Align::Center)

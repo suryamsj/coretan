@@ -178,9 +178,7 @@ impl App {
         }
         let page = &self.editor.doc.pages[show.pages[show.at]];
         show.scene.update(&ctx, &page.elements);
-        for key in page.elements.iter().filter_map(|e| e.image.as_ref()) {
-            self.textures.ensure(&ctx, key, &self.editor.doc.images);
-        }
+        self.textures.prepare(&ctx, &page.elements, &self.editor.doc.images);
 
         ui.painter().rect_filled(area, 0.0, t.paper);
         let ids: Vec<Id> = page.elements.iter().map(|e| e.id).collect();

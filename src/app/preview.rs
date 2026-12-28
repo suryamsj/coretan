@@ -18,7 +18,7 @@ impl Preview {
 
     pub fn with_images(ctx: &Context, elems: Vec<Element>, images: &Images) -> Self {
         let mut textures = Textures::default();
-        elems.iter().filter_map(|e| e.image.as_ref()).for_each(|k| textures.ensure(ctx, k, images));
+        textures.prepare(ctx, &elems, images);
         let mut scene = Scene::default();
         scene.update(ctx, &elems);
         Self { elems, scene, textures }

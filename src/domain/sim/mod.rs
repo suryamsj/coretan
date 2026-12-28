@@ -1,0 +1,234 @@
+//! Simulasi beban: peran tiap komponen, jaringan yang dibaca dari diagram, dan mesinnya.
+mod engine;
+mod limit;
+mod meter;
+
+pub use engine::{Engine, Level, NodeState};
+pub use limit::{HIGHEST, Limit, limit};
+pub use meter::Stats;
+
+use super::brand::{Brand, BrandGroup};
+use super::element::{Element, Id};
+use super::shape::ShapeKind;
+use super::style::Head;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+labeled_enum!(Role {
+    Client => "Client",
+    Balancer => "Load balancer",
+    Cdn => "CDN",
+    Limiter => "Rate limiter",
+    Service => "Service",
+    Cache => "Cache",
+    Database => "Database",
+    Queue => "Queue",
+    Worker => "Worker",
+    External => "Outside service",
+});
+
+/// Cara kerja satu komponen saat disimulasikan.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Sim {
+    pub role: Role,
+    /// Berapa salinan yang jalan.
+    pub copies: u32,
+    /// Yang bisa dikerjakan satu salinan pada saat bersamaan.
+    pub slots: u32,
+    /// Rata-rata lama kerjanya sendiri, dalam milidetik.
+    pub ms: f32,
+    /// Bagian yang ketemu di cache, 0..1.
+    pub hit: f32,
+    /// Yang boleh antre sebelum sisanya ditolak.
+    pub room: u32,
+    /// Client: porsi beban. Rate limiter: batas per detik.
+    pub rate: f32,
+}
+
+impl Role {
+    pub fn defaults(self) -> Sim {
+        let sim = |slots, ms, room| Sim { role: self, copies: 1, slots, ms, hit: 0.8, room, rate: 50.0 };
+        match self {
+            Role::Client | Role::Balancer => sim(1, 0.0, 0),
+            Role::Limiter => Sim { rate: 100.0, ..sim(1, 0.0, 0) },
+            Role::Cdn => sim(500, 5.0, 500),
+            Role::Service => sim(32, 20.0, 200),
+            Role::Cache => sim(50, 1.0, 500),
+            Role::Database => sim(6, 30.0, 200),
+            Role::Queue => sim(1, 0.0, 10_000),
+            Role::Worker => sim(4, 100.0, 50),
+            Role::External => sim(20, 200.0, 100),
+        }
+    }
+
+    /// Mengerjakan sesuatu sendiri, jadi punya kapasitas yang bisa habis.
+    pub fn works(self) -> bool {
+        !matches!(self, Role::Client | Role::Balancer | Role::Limiter | Role::Queue)
+    }
+
+    pub fn caches(self) -> bool {
+        matches!(self, Role::Cache | Role::Cdn)
+    }
+
+    pub fn shape(self) -> ShapeKind {
+        match self {
+            Role::Client => ShapeKind::Laptop,
+            Role::Balancer => ShapeKind::LoadBalancer,
+            Role::Cdn => ShapeKind::Globe,
+            Role::Limiter => ShapeKind::Firewall,
+            Role::Service => ShapeKind::Rounded,
+            Role::Cache => ShapeKind::Stack,
+            Role::Database => ShapeKind::Cylinder,
+            Role::Queue => ShapeKind::Queue,
+            Role::Worker => ShapeKind::Gear,
+            Role::External => ShapeKind::Cloud,
+        }
+    }
+
+    fn of_brand(b: &Brand) -> Role {
+        match (b.id, b.group) {
+            ("redis", _) => Role::Cache,
+            ("apache-kafka" | "rabbitmq" | "natsdotio" | "mqtt", _) => Role::Queue,
+            ("celery" | "apache-airflow" | "apachespark", _) => Role::Worker,
+            ("prisma" | "strapi", _) => Role::Service,
+            ("cloudflare" | "akamai" | "fastly" | "cloudinary", _) => Role::Cdn,
+            ("supabase" | "neon" | "firebase" | "pocketbase", _) => Role::Database,
+            ("nginx" | "caddy" | "traefikproxy" | "envoyproxy", _) => Role::Balancer,
+            ("react" | "vue" | "svelte" | "angular" | "flutter" | "expo", _) => Role::Client,
+            ("android" | "apple" | "googlechrome" | "firefoxbrowser", _) => Role::Client,
+            (_, BrandGroup::Data) => Role::Database,
+            (_, BrandGroup::Ai | BrandGroup::Business | BrandGroup::Social) => Role::External,
+            _ => Role::Service,
+        }
+    }
+
+    fn of_text(text: &str) -> Option<Role> {
+        const WORDS: &[(Role, &[&str])] = &[
+            (Role::Limiter, &["rate limit"]),
+            (Role::Balancer, &["load balancer", "penyeimbang beban"]),
+            (Role::Cdn, &["cdn"]),
+            (Role::Cache, &["cache"]),
+            (Role::Queue, &["queue", "antrean", "antrian"]),
+            (Role::Worker, &["worker", "pekerja"]),
+            (Role::Database, &["database", "basis data"]),
+            (Role::Client, &["client", "klien", "users", "pengguna", "browser", "customer", "pelanggan"]),
+        ];
+        let text = text.to_lowercase();
+        WORDS.iter().find(|(_, words)| words.iter().any(|w| text.contains(w))).map(|w| w.0)
+    }
+
+    fn of_shape(kind: ShapeKind) -> Role {
+        use ShapeKind::*;
+        match kind {
+            Cylinder | StoredData | Bucket | Stack => Role::Database,
+            ShapeKind::Queue => Role::Queue,
+            LoadBalancer | Router | Switch => Role::Balancer,
+            User | Actor | Desktop | Laptop | Phone | Browser | Globe => Role::Client,
+            Cloud => Role::External,
+            Gear => Role::Worker,
+            _ => Role::Service,
+        }
+    }
+}
+
+impl Sim {
+    /// Yang diatur orangnya, atau tebakan dari logo, tulisan, lalu bentuknya.
+    pub fn of(e: &Element) -> Option<Sim> {
+        let (kind, _) = e.shape()?;
+        if matches!(kind, ShapeKind::Text | ShapeKind::Image | ShapeKind::Lifeline | ShapeKind::Note) {
+            return None;
+        }
+        e.sim.or_else(|| {
+            let brand = e.brand.as_deref().and_then(Brand::find).map(Role::of_brand);
+            let role = brand.or_else(|| Role::of_text(&e.text)).unwrap_or(Role::of_shape(kind));
+            Some(role.defaults())
+        })
+    }
+
+    /// Yang bisa diselesaikan per detik kalau nggak menunggu komponen lain.
+    pub fn capacity(&self) -> Option<f32> {
+        self.role.works().then(|| (self.copies * self.slots) as f32 * 1000.0 / self.ms.max(0.1))
+    }
+}
+
+/// Satu konektor. Lebih dari satu tujuan = menunjuk ke kotak auto layout, isinya dipakai bergantian.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Link {
+    pub id: Id,
+    pub from: usize,
+    pub to: Vec<usize>,
+}
+
+/// Komponen yang tersambung di satu halaman.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Network {
+    pub nodes: Vec<(Id, Sim)>,
+    pub links: Vec<Link>,
+}
+
+impl Network {
+    pub fn read(elems: &[Element]) -> Self {
+        let by_id: HashMap<Id, &Element> = elems.iter().map(|e| (e.id, e)).collect();
+        let mut out = Self::default();
+        let mut index: HashMap<Id, usize> = HashMap::new();
+        let mut add = |id: Id, sim: Sim, nodes: &mut Vec<(Id, Sim)>| {
+            *index.entry(id).or_insert_with(|| {
+                nodes.push((id, sim));
+                nodes.len() - 1
+            })
+        };
+        for e in elems {
+            let Some((a, b)) = flow(e) else { continue };
+            let mut ends = [a, b].map(|id| {
+                let Some(e) = by_id.get(&id) else { return vec![] };
+                let inside = contents(e, elems);
+                // Kotak pengelompok yang kosong tetap dianggap komponen biasa.
+                let units = if inside.is_empty() {
+                    Sim::of(e).map(|s| (e.id, s)).into_iter().collect()
+                } else {
+                    inside
+                };
+                units.into_iter().map(|(id, s)| add(id, s, &mut out.nodes)).collect::<Vec<_>>()
+            });
+            let to = std::mem::take(&mut ends[1]);
+            if !to.is_empty() {
+                out.links.extend(ends[0].iter().map(|from| Link { id: e.id, from: *from, to: to.clone() }));
+            }
+        }
+        out
+    }
+
+    /// Dari mana beban datang: client, atau komponen paling depan kalau nggak ada client.
+    pub fn sources(&self) -> Vec<usize> {
+        let sends = |i: &usize| self.links.iter().any(|l| l.from == *i);
+        let all = || (0..self.nodes.len()).filter(sends);
+        let clients: Vec<usize> = all().filter(|i| self.nodes[*i].1.role == Role::Client).collect();
+        if !clients.is_empty() {
+            return clients;
+        }
+        all().filter(|i| !self.links.iter().any(|l| l.to.contains(i))).collect()
+    }
+
+    pub fn same_shape(&self, other: &Network) -> bool {
+        self.links == other.links
+            && self.nodes.len() == other.nodes.len()
+            && self.nodes.iter().zip(&other.nodes).all(|(a, b)| a.0 == b.0 && a.1.role == b.1.role)
+    }
+}
+
+/// Komponen di dalam kotak pengelompok, dari auto layout ataupun yang cuma ditaruh di atasnya.
+fn contents(host: &Element, elems: &[Element]) -> Vec<(Id, Sim)> {
+    let Some(area) = host.geo().map(|g| g.aabb()) else { return vec![] };
+    let held = |e: &&Element| {
+        e.id != host.id && e.geo().is_some_and(|g| area.contains_rect(g.aabb()) && g.aabb() != area)
+    };
+    elems.iter().filter(held).filter_map(|e| Some((e.id, Sim::of(e)?))).collect()
+}
+
+/// Arah request di konektor `e`: mengikuti kepala panahnya.
+pub fn flow(e: &Element) -> Option<(Id, Id)> {
+    let c = e.connector()?;
+    let (a, b) = (c.a.bind?.id, c.b.bind?.id);
+    let backwards = c.a.head != Head::None && c.b.head == Head::None;
+    (a != b).then_some(if backwards { (b, a) } else { (a, b) })
+}

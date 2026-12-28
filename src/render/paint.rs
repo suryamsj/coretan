@@ -1,11 +1,27 @@
 //! Lukis primitif ke layar lewat egui.
 use super::scene::{Cached, Paint, Prim};
 use super::text::family;
-use super::{Textures, View, themed};
-use crate::domain::geometry::Geo;
-use crate::domain::{Rgb, ShapeKind};
+use super::{Textures, View, logo_color, themed};
+use crate::domain::Rgb;
 use egui::epaint::{Mesh, PathShape, PathStroke, TextShape};
-use egui::{Color32, FontId, Painter, Pos2, Shape, pos2};
+use egui::{Color32, FontId, Painter, Pos2, Rect, Shape, TextureId, pos2};
+
+/// Sudut `rect` di layar, ikut miring bareng shape-nya.
+fn corners(c: &Cached, rect: Rect, v: View) -> [Pos2; 4] {
+    let (angle, pivot) = (egui::emath::Rot2::from_angle(c.rot.0), c.rot.1);
+    [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()]
+        .map(|q| v.to_screen(pivot + angle * (q - pivot)))
+}
+
+fn textured(p: &Painter, corners: [Pos2; 4], texture: TextureId, color: Color32) {
+    let mut m = Mesh::with_texture(texture);
+    let uv = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    for (pos, uv) in corners.into_iter().zip(uv) {
+        m.vertices.push(egui::epaint::Vertex { pos, uv: uv.into(), color });
+    }
+    m.indices = vec![0, 1, 2, 0, 2, 3];
+    p.add(Shape::mesh(m));
+}
 
 pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_text: bool, tex: &Textures) {
     let alpha = c.elem.style.opacity;
@@ -25,23 +41,22 @@ pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_
                 p.add(Shape::mesh(m));
             }
             Prim::Image { rect, key } => {
-                let g = Geo { kind: ShapeKind::Image, rect: *rect, angle: c.rot.0 };
-                let pts: Vec<Pos2> = g.outline().iter().map(|q| v.to_screen(*q)).collect();
+                let pts = corners(c, *rect, v);
                 if let Some(t) = tex.get(key) {
-                    let mut m = Mesh::with_texture(t.id());
-                    let uv = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
-                    for (pos, uv) in pts.into_iter().zip(uv) {
-                        let color = Color32::WHITE.gamma_multiply(alpha);
-                        m.vertices.push(egui::epaint::Vertex { pos, uv: uv.into(), color });
-                    }
-                    m.indices = vec![0, 1, 2, 0, 2, 3];
-                    p.add(Shape::mesh(m));
+                    textured(p, pts, t.id(), Color32::WHITE.gamma_multiply(alpha));
                 } else {
                     // Gambar rusak atau hilang: kotak silang, jangan diam-diam kosong.
                     let s = egui::Stroke::new(1.0, col([134, 142, 150]));
                     p.line_segment([pts[0], pts[2]], s);
                     p.line_segment([pts[1], pts[3]], s);
-                    p.add(Shape::closed_line(pts, s));
+                    p.add(Shape::closed_line(pts.to_vec(), s));
+                }
+            }
+            Prim::Logo { brand, rect } => {
+                let side = rect.width() * v.zoom * p.ctx().pixels_per_point();
+                if let Some(t) = tex.loaded_logo(brand, side) {
+                    let color = logo_color(brand.color, dark).gamma_multiply(alpha);
+                    textured(p, corners(c, *rect, v), t.id(), color);
                 }
             }
             Prim::Stroke { pts, closed, width, color } => {
