@@ -3,10 +3,12 @@ use super::compare::Compare;
 use super::gallery::Gallery;
 use super::text_box::TextBox;
 use super::tour::Tour;
+use super::versions::History;
 use super::{App, Tab};
 use crate::command::Command;
 use crate::editor::Tool;
 use crate::lang::{tr, trf};
+use crate::platform::versions::DRAFT_DAYS;
 use crate::ui::theme::Theme;
 use egui::{
     Align2, Area, Button, Context, Frame, Grid, Id, LayerId, Margin, Modal, Order, Rect, RichText, Shape,
@@ -24,6 +26,7 @@ pub enum Dialog {
     /// Penjelasan simulasi.
     Simulation,
     Compare(Compare),
+    Versions(History),
     /// Nama yang lagi diketik.
     SaveTemplate(String),
 }
@@ -53,6 +56,7 @@ impl App {
             Some(Dialog::Templates(g)) => self.gallery(ctx, t, g),
             Some(Dialog::SaveTemplate(s)) => self.save_template_dialog(ctx, t, s),
             Some(Dialog::Compare(c)) => self.compare_dialog(ctx, t, c),
+            Some(Dialog::Versions(h)) => self.versions_dialog(ctx, t, h),
             Some(Dialog::Simulation) => self.simulation_help(ctx, t),
             Some(Dialog::FromText(b)) => self.text_box(ctx, t, b),
             None => {}
@@ -116,7 +120,17 @@ impl App {
         let r = modal(ctx, "unsaved", |ui| {
             ui.set_width(340.0);
             ui.label(RichText::new(trf("Save changes to {}?", &[&self.doc_name()])).size(16.0).strong());
-            ui.label(tr("If you don't save, the changes since your last save are gone."));
+            // Yang berjanji masih bisa diambil lagi cuma kalau riwayatnya memang ada.
+            ui.label(match (&self.versions, &self.session.path) {
+                (None, _) => tr("If you don't save, the changes since your last save are gone.").to_owned(),
+                (_, Some(_)) => {
+                    tr("If you don't save, you can still find this in the file's version history.").to_owned()
+                }
+                (_, None) => trf(
+                    "If you don't save, you can get it back for {} days with File, Recover unsaved.",
+                    &[&DRAFT_DAYS],
+                ),
+            });
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 let save = Button::new(RichText::new(tr("Save")).color(t.paper)).fill(t.accent);

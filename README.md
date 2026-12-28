@@ -77,6 +77,11 @@ Indonesia dari menu View. Di Windows dan Linux, ⌘ itu Ctrl.
 - Tautan: bentuk bisa ngarah ke halaman lain atau alamat web, dan bisa diklik pas presentasi.
 - File yang terakhir dibuka ada di File > Open recent, dan di kanvas yang masih kosong.
 - Yang belum disimpan tetap dicadangkan, jadi balik lagi kalau aplikasinya ketutup tiba-tiba.
+- Pas dibuka lagi, Coretan langsung nampilin diagram dan halaman yang terakhir lu buka.
+- Kelupaan nyimpen? Diagram yang ditutup tanpa pernah di-save masih bisa diambil lagi selama 30 hari lewat
+  File > Recover unsaved.
+- Riwayat versi (File > Version history): Coretan nyimpen versi lama tiap lu save dan tiap beberapa menit
+  selama dikerjain. Lihat dulu gambarnya, baru balik ke versi itu.
 
 ### Tampilan
 
@@ -112,6 +117,22 @@ balik CDN, dan pelacakan perjalanan. Titik lemahnya beda-beda.
 
 Angka bawaannya cuma perkiraan kasar, bukan hasil ukur produk aslinya. Ganti pakai angka sistem lu sendiri.
 Yang belum ditiru: gangguan jaringan, kayak koneksi yang lambat atau putus-putus.
+
+## Dikerjain bareng AI
+
+Claude dan AI agent lain yang dukung MCP bisa ngegambar langsung di diagram yang lagi lu buka. Misalnya: "baca
+kode project ini, terus gambarin arsitekturnya di Coretan", atau "cari titik macet di sistem ini".
+
+1. Buka **Settings > AI agents**, terus nyalain.
+2. Salin perintahnya ke terminal (buat Claude Code), atau salin pengaturannya ke aplikasi AI lain.
+3. Biarin Coretan kebuka, terus minta AI-nya mulai.
+
+Agent bisa baca isi halaman, bikin dan ngubah bentuk, ngerapiin, jalanin simulasi beban, dan lihat gambar
+hasilnya. Yang lu kunci nggak bakal diubah, dan dia nggak bisa nyimpen atau buka file. Semua perubahannya bisa
+di-undo, dan versi sebelum AI mulai ikut kesimpen di riwayat.
+
+Fitur ini mati dari awal, dan cuma aplikasi di laptop lu yang bisa nyambung. Tapi isi diagram yang dibaca agent
+bisa dikirim ke penyedia AI yang lu pakai.
 
 ## Teks jadi diagram
 

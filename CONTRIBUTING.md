@@ -44,7 +44,8 @@ buat menjelaskan alasan, bukan mengulang isi kodenya.
 | `editor` | Pilihan, undo, halaman, clipboard, zoom | `domain`, `render`, `lang` |
 | `formats` | Baca draw.io, Excalidraw, Mermaid, dan SQL; tulis semuanya kecuali SQL, plus SVG, PNG, dan PDF | `domain`, `render`, `lang` |
 | `templates` | Diagram contoh | `domain`, `formats`, `lang` |
-| `platform` | Menu native, file yang dibuka dari luar, file cadangan, template buatan sendiri | `domain`, `command`, `lang` |
+| `platform` | Menu native, file yang dibuka dari luar, file cadangan, riwayat versi, template buatan sendiri | `domain`, `command`, `lang` |
+| `agent` | Server MCP: pesannya, daftar alatnya, dan sambungan lokal ke jendela Coretan. Alatnya dikerjakan di `app/agents` | - |
 | `ui` | Tema, ikon, tombol | `domain`, `render`, `lang` |
 | `app` | Merangkai semuanya: kanvas, panel, dialog, file | semua |
 

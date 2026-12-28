@@ -6,9 +6,11 @@ use crate::formats::picture::Painter;
 use crate::formats::{self, drawio, excalidraw, export, image_file};
 use crate::lang::{tr, trf};
 use crate::platform::recovery::Recovery;
+use crate::platform::versions::Version;
 use crate::render::Scene;
 use egui::{Context, Pos2, Vec2, ViewportCommand};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 /// Hal yang ditunda sampai orangnya memutuskan mau menyimpan atau nggak.
 #[derive(Clone, PartialEq, Debug)]
@@ -17,6 +19,8 @@ pub enum Pending {
     New,
     /// `None` = tanya dulu file yang mana.
     Open(Option<PathBuf>),
+    /// Diagram yang dulu ditutup tanpa disimpan.
+    Recover(Version),
 }
 
 /// Hubungan dokumen yang terbuka dengan disk.
@@ -27,6 +31,13 @@ pub struct Session {
     pub recovery: Option<Recovery>,
     /// Terbaru di depan.
     pub recent: Vec<PathBuf>,
+    /// File dan halaman yang terbuka waktu Coretan terakhir ditutup.
+    pub last: Option<(Option<PathBuf>, usize)>,
+    /// Folder riwayat selama dokumennya belum punya file.
+    pub draft: Option<String>,
+    /// Kapan versi terakhir disimpan, dan revisi yang terakhir dilihat.
+    pub kept_at: Option<Instant>,
+    pub seen: Option<u64>,
     /// Nama awal untuk hasil import yang belum disimpan.
     suggested: Option<String>,
     /// Revisi terakhir yang sudah dicadangkan.
@@ -96,8 +107,10 @@ impl App {
 
     // ---- buka ----
 
-    fn load(&mut self, doc: Doc, path: Option<PathBuf>, saved: bool) {
+    pub fn load(&mut self, doc: Doc, path: Option<PathBuf>, saved: bool) {
+        self.keep_leaving();
         self.editor.load(doc, saved);
+        (self.session.draft, self.session.kept_at, self.session.seen) = (None, None, None);
         self.canvas = Canvas::default();
         self.textures.clear();
         self.saved_design = None;
@@ -159,6 +172,7 @@ impl App {
             Pending::New => self.load(blank(), None, true),
             Pending::Open(Some(p)) => self.open_path(&p),
             Pending::Open(None) => self.pick_document(),
+            Pending::Recover(v) => self.recover(&v),
         }
     }
 
@@ -224,6 +238,7 @@ impl App {
             Ok(()) => {
                 self.editor.mark_saved();
                 self.session.path = Some(path.to_owned());
+                self.keep_saved();
                 self.remember(path);
                 self.notify(tr("Saved"));
                 true
@@ -381,18 +396,22 @@ impl App {
 
     // ---- cadangan dan penutupan ----
 
-    pub fn restore(&mut self) {
+    /// Return true kalau ada yang dipulihkan.
+    pub fn restore(&mut self) -> bool {
         let saved = self.session.recovery.as_ref().and_then(Recovery::read);
-        if let Some((path, doc)) = saved {
-            self.load(doc, path, false);
+        let found = saved.is_some();
+        if let Some(b) = saved {
+            self.load(b.doc, b.path, false);
+            self.session.draft = b.draft;
             self.notify(tr("Restored unsaved work from last time"));
         }
+        found
     }
 
-    fn write_recovery(&mut self) {
+    pub fn write_recovery(&mut self) {
         let Some(r) = &self.session.recovery else { return };
         if self.editor.is_dirty() && !self.session.allow_close {
-            r.write(self.session.path.as_deref(), self.editor.committed());
+            r.write(self.session.path.as_deref(), self.editor.committed(), self.session.draft.as_deref());
         } else {
             r.clear();
         }
@@ -430,6 +449,10 @@ impl App {
         if !self.session.allow_close {
             self.editor.finish_edit();
             self.editor.commit();
+        }
+        // Yang bakal dipulihkan sendiri dari cadangan nggak perlu muncul juga di daftar.
+        if self.session.allow_close || self.session.path.is_some() {
+            self.keep_leaving();
         }
         self.write_recovery();
     }

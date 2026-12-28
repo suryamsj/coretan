@@ -2,6 +2,7 @@
 use super::{App, Pending};
 use crate::command::RECENT;
 use crate::lang::tr;
+use crate::platform::recovery::Recovery;
 use crate::ui::theme::Theme;
 use egui::{Align, Button, Context, Layout, RichText, Ui, vec2};
 use std::path::{Path, PathBuf};
@@ -43,6 +44,25 @@ impl App {
     pub fn open_recent(&mut self, ctx: &Context, i: usize) {
         if let Some(p) = self.session.recent.get(i).cloned() {
             self.request(ctx, Pending::Open(Some(p)));
+        }
+    }
+
+    /// Lanjutkan dari yang terakhir: file yang sama, di halaman yang sama. Kalau ada kerjaan yang
+    /// baru dipulihkan dari cadangan, cukup halamannya. `skip` = ada file lain
+    /// yang diminta.
+    pub fn resume(&mut self, restored: bool, skip: bool) {
+        let Some((path, page)) = self.session.last.take() else { return };
+        // Dua jendela dengan file yang sama bisa saling menimpa.
+        let alone = self.session.recovery.as_ref().is_none_or(Recovery::alone);
+        if !restored
+            && !skip
+            && alone
+            && let Some(p) = path.as_ref().filter(|p| p.is_file())
+        {
+            self.open_path(p);
+        }
+        if self.session.path == path && page < self.editor.doc.pages.len() {
+            self.editor.go_to_page(page);
         }
     }
 

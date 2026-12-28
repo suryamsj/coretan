@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 const ALLOWED: &[(&str, &[&str])] = &[
     ("domain", &[]),
     ("command", &[]),
+    ("agent", &[]),
     ("lang", &[]),
     ("render", &["domain"]),
     ("editor", &["domain", "render", "lang"]),
@@ -12,7 +13,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("templates", &["domain", "formats", "lang"]),
     ("platform", &["domain", "command", "lang"]),
     ("ui", &["domain", "render", "lang"]),
-    ("app", &["domain", "command", "render", "editor", "formats", "templates", "platform", "ui", "lang"]),
+    (
+        "app",
+        &["domain", "command", "agent", "render", "editor", "formats", "templates", "platform", "ui", "lang"],
+    ),
 ];
 
 fn sources(path: &Path, out: &mut Vec<PathBuf>) {

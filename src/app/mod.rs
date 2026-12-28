@@ -1,4 +1,5 @@
 //! Merangkai editor, kanvas, panel, file, dan menu jadi satu aplikasi.
+mod agents;
 pub mod canvas;
 mod commands;
 mod compare;
@@ -16,6 +17,7 @@ mod settings;
 mod simulate;
 mod text_box;
 mod tour;
+mod versions;
 
 #[cfg(test)]
 pub use compare::{Compare, Pick};
@@ -33,6 +35,7 @@ use crate::lang::{self, Lang};
 use crate::platform::library::Library;
 use crate::platform::menu::NativeMenu;
 use crate::platform::open_files;
+use crate::platform::versions::Versions;
 use crate::render::Textures;
 use crate::render::fonts::Fonts;
 use crate::ui::theme::{Skin, Theme, apply_theme, theme};
@@ -53,6 +56,8 @@ pub struct App {
     pub find: Option<find::Find>,
     /// Template buatan sendiri; `None` = nggak ada tempat menyimpannya.
     pub library: Option<Library>,
+    /// Riwayat versi; `None` = nggak ada tempat menyimpannya.
+    pub versions: Option<Versions>,
     /// Presentasi yang lagi jalan.
     pub show: Option<present::Show>,
     /// Simulasi beban yang lagi jalan.
@@ -61,6 +66,7 @@ pub struct App {
     pub saved_design: Option<compare::Saved>,
     /// `None` = tampilkan menu di dalam jendela.
     pub menu: Option<NativeMenu>,
+    pub agents: agents::Agents,
     /// Klik menu native, dijalankan di awal frame berikutnya.
     pub queue: Vec<Command>,
     /// Ada tombol atau isian panel yang punya fokus keyboard di frame sebelumnya.
@@ -94,6 +100,8 @@ pub struct Prefs {
     pub font: Font,
     /// Tur pertama kali sudah ditonton atau dilewati.
     pub toured: bool,
+    /// AI agent di laptop ini boleh masuk.
+    pub agents: bool,
 }
 
 impl Default for Prefs {
@@ -112,12 +120,14 @@ impl Default for Prefs {
             sketch: 1,
             font: Font::Hand,
             toured: false,
+            agents: false,
         }
     }
 }
 
 const PREFS_KEY: &str = "prefs";
 const RECENT_KEY: &str = "recent";
+const LAST_KEY: &str = "last";
 
 impl App {
     pub fn new(ctx: &Context, doc: Doc) -> Self {
@@ -136,10 +146,12 @@ impl App {
             dialog: None,
             find: None,
             library: None,
+            versions: None,
             show: None,
             sim: None,
             saved_design: None,
             menu: None,
+            agents: agents::Agents::default(),
             queue: vec![],
             panel_focus: false,
             toast: None,
@@ -155,6 +167,7 @@ impl App {
         if let Some(list) = storage.and_then(|s| eframe::get_value(s, RECENT_KEY)) {
             self.session.recent = list;
         }
+        self.session.last = storage.and_then(|s| eframe::get_value(s, LAST_KEY));
     }
 
     /// Pakai semua pilihan di `p` sekarang juga.
@@ -251,6 +264,10 @@ impl eframe::App for App {
         }
     }
 
+    fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
+        self.serve_agents(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
         let ctx = ui.ctx().clone();
         self.follow_system(&ctx);
@@ -274,8 +291,10 @@ impl eframe::App for App {
 
         self.panel_focus = ctx.memory(|m| m.focused().is_some());
         self.keep_recovery(&ctx);
+        self.keep_versions();
         self.update_title(&ctx);
         self.sync_menu(&ctx);
+        self.agents.ready = true;
     }
 
     fn save(&mut self, storage: &mut dyn Storage) {
@@ -284,6 +303,8 @@ impl eframe::App for App {
         // Nama file yang bukan Unicode nggak bisa ditulis, dan jangan sampai menggagalkan sisanya.
         let recent: Vec<_> = self.session.recent.iter().filter(|p| p.to_str().is_some()).collect();
         eframe::set_value(storage, RECENT_KEY, &recent);
+        let path = self.session.path.as_ref().filter(|p| p.to_str().is_some());
+        eframe::set_value(storage, LAST_KEY, &(path, self.editor.page));
     }
 
     fn on_exit(&mut self) {

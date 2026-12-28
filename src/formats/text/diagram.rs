@@ -112,7 +112,6 @@ fn chars(s: &str) -> f32 {
 
 /// Ukuran shape yang muat tulisannya.
 fn fitted(n: &Node) -> Vec2 {
-    let lines = || n.text.lines();
     if n.shape == ShapeKind::Card {
         // Lebar tiga lajurnya: nama, tipe, dan tanda kunci.
         let (mut name, mut kind, mut marks) = (0f32, 0f32, 0f32);
@@ -132,20 +131,26 @@ fn fitted(n: &Node) -> Vec2 {
         let h = title_height(&st) + rows(&n.text).count() as f32 * row_height(&st) + ROWS_PAD * 2.0;
         return vec2(even(w.max(140.0)), even(h));
     }
-    let start = n.shape.default_size();
-    if n.shape.label_below() {
+    fit_label(n.shape, &n.text, n.brand.is_some(), FONT)
+}
+
+/// Ukuran `shape` yang muat `text` dengan huruf sebesar `font`.
+pub fn fit_label(shape: ShapeKind, text: &str, logo: bool, font: f32) -> Vec2 {
+    let lines = || text.lines();
+    let start = shape.default_size();
+    if shape.label_below() {
         return start;
     }
-    let word = n.text.split_whitespace().map(chars).fold(0.0, f32::max) * FONT * GLYPH;
-    let line = lines().map(chars).fold(0.0, f32::max) * FONT * GLYPH;
+    let word = text.split_whitespace().map(chars).fold(0.0, f32::max) * font * GLYPH;
+    let line = lines().map(chars).fold(0.0, f32::max) * font * GLYPH;
     let want = line.min(200.0).max(word);
-    let rows: f32 = lines().map(|l| (chars(l) * FONT * GLYPH / want.max(1.0) * 1.1).ceil().max(1.0)).sum();
-    let logo = if n.brand.is_some() { FONT * 2.3 } else { 0.0 };
-    let want = vec2(want + logo, rows * FONT * 1.35);
+    let rows: f32 = lines().map(|l| (chars(l) * font * GLYPH / want.max(1.0) * 1.1).ceil().max(1.0)).sum();
+    let logo = if logo { font * 2.3 } else { 0.0 };
+    let want = vec2(want + logo, rows * font * 1.35);
     let mut size = vec2(even(start.x * 0.75), even(start.y * 0.7));
     // Tiap shape menyisakan ruang tulisan yang beda, jadi dibesarkan sampai muat.
     for _ in 0..200 {
-        let room = n.shape.label_rect(Rect::from_min_size(Pos2::ZERO, size)).size();
+        let room = shape.label_rect(Rect::from_min_size(Pos2::ZERO, size)).size();
         match (room.x < want.x, room.y < want.y) {
             (false, false) => break,
             (x, y) => size += vec2(20.0 * x as u8 as f32, 20.0 * y as u8 as f32),

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent;
 mod app;
 mod command;
 mod domain;
@@ -14,7 +15,7 @@ mod tests;
 mod ui;
 
 use app::App;
-use platform::{library::Library, menu::NativeMenu, open_files, recovery::Recovery};
+use platform::{library::Library, menu::NativeMenu, open_files, recovery::Recovery, versions::Versions};
 use ui::app_icon;
 
 const APP_NAME: &str = "Coretan";
@@ -38,7 +39,13 @@ fn start(cc: &eframe::CreationContext<'_>, file: Option<String>) -> App {
     app.menu = NativeMenu::install(cc);
     app.session.recovery = eframe::storage_dir(APP_NAME).and_then(|d| Recovery::open(&d));
     app.library = eframe::storage_dir(APP_NAME).map(|d| Library::new(&d));
-    app.restore();
+    app.versions = eframe::storage_dir(APP_NAME).map(|d| Versions::new(&d));
+    if let Some(v) = &app.versions {
+        v.sweep();
+    }
+    app.agents.dir = eframe::storage_dir(APP_NAME);
+    let restored = app.restore();
+    app.resume(restored, file.is_some());
     app.welcome();
     open_files::listen(&cc.egui_ctx);
     app.open_from_outside(&cc.egui_ctx, file.map(Into::into).into_iter().collect());
@@ -53,6 +60,11 @@ fn main() -> eframe::Result {
     {
         let icon = app_icon::render(px.parse().unwrap_or(1024)).expect("ikon valid");
         icon.save_png(out).expect("gagal nulis ikon");
+        return Ok(());
+    }
+    // Dijalankan AI agent, bukan orangnya: nggak ada jendela yang dibuka.
+    if args.first().is_some_and(|a| a == agent::ARGUMENT || a == "--mcp") {
+        let _ = agent::run(eframe::storage_dir(APP_NAME).as_deref());
         return Ok(());
     }
     let file = (!args.is_empty()).then(|| args.remove(0));
