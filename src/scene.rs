@@ -1,8 +1,8 @@
 //! Element -> daftar primitif gambar. Dipakai bareng oleh kanvas egui dan export SVG,
 //! jadi hasil export selalu sama persis dengan yang di layar.
-use crate::geom::{self, Path};
+use crate::geom::{self, Geo, Path};
 use crate::model::*;
-use egui::epaint::{Mesh, PathShape, PathStroke};
+use egui::epaint::{Mesh, PathShape, PathStroke, TextShape};
 use egui::text::LayoutJob;
 use egui::{Align2, Color32, Context, FontFamily, FontId, Painter, Pos2, Rect, Shape, Vec2, pos2, vec2};
 use std::collections::HashMap;
@@ -85,6 +85,9 @@ fn rough_curve(rng: &mut Rng, pts: &[Pos2], closed: bool, amp: f32) -> Vec<Pos2>
 }
 
 fn stroke_path(out: &mut Vec<Prim>, rng: &mut Rng, st: &Style, path: &Path) {
+    if st.width <= 0.0 {
+        return;
+    }
     let amp = [0.0, 1.5, 3.2][st.sketch.min(2) as usize];
     let mut lines: Vec<(Vec<Pos2>, bool)> = vec![];
     if st.sketch == 0 {
@@ -225,14 +228,14 @@ fn text_prims(
             center,
             size: st.font_size,
             font: st.font,
-            color: st.stroke,
+            color: st.text.unwrap_or(st.stroke),
         });
     }
     let left = if center { x - g.size().x / 2.0 } else { x };
     Rect::from_min_size(pos2(left, top), g.size())
 }
 
-type Target = Option<(ShapeKind, Rect)>;
+type Target = Option<Geo>;
 
 pub struct Cached {
     elem: Element,
@@ -242,7 +245,10 @@ pub struct Cached {
     pub path: Vec<Pos2>,
     pub prims: Vec<Prim>,
     pub bounds: Rect,
+    /// Dalam koordinat lokal (sebelum rotasi).
     pub label: Rect,
+    /// Sudut dan poros untuk `Prim::Text`; prim lain titiknya sudah diputar.
+    pub rot: (f32, Pos2),
 }
 
 pub fn title_height(st: &Style) -> f32 {
@@ -335,7 +341,16 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target) -> Cached {
     if label.is_positive() {
         bounds = bounds.union(label);
     }
-    Cached { elem: e.clone(), sa, sb, path, prims: out, bounds, label }
+    let rot = (e.angle, e.shape().map_or(Pos2::ZERO, |s| s.1.center()));
+    if let Some(g) = e.geo().filter(|g| g.angle != 0.0) {
+        for p in &mut out {
+            if let Prim::Fill { pts, .. } | Prim::Stroke { pts, .. } = p {
+                pts.iter_mut().for_each(|q| *q = g.place(*q));
+            }
+        }
+        bounds = geom::rotated_aabb(bounds, rot.1, rot.0);
+    }
+    Cached { elem: e.clone(), sa, sb, path, prims: out, bounds, label, rot }
 }
 
 #[derive(Default)]
@@ -350,8 +365,7 @@ impl Scene {
 
     /// Bangun ulang hanya elemen yang berubah (atau yang shape tempelannya berubah).
     pub fn update(&mut self, ctx: &Context, elems: &[Element]) {
-        let shapes: HashMap<Id, (ShapeKind, Rect)> =
-            elems.iter().filter_map(|e| Some((e.id, e.shape()?))).collect();
+        let shapes: HashMap<Id, Geo> = elems.iter().filter_map(|e| Some((e.id, e.geo()?))).collect();
         self.map.retain(|id, _| elems.iter().any(|e| e.id == *id));
         for e in elems {
             let find = |end: &End| end.bind.and_then(|b| shapes.get(&b.id).copied());
@@ -432,9 +446,15 @@ pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_
             Prim::Text { line, x, top, center, size, font, color, .. } => {
                 let px = size * v.zoom;
                 if !skip_text && px > 2.0 {
-                    let align = if *center { Align2::CENTER_TOP } else { Align2::LEFT_TOP };
                     let id = FontId::new(px, family(*font));
-                    p.text(v.to_screen(pos2(*x, *top)), align, line, id, col(*color));
+                    let g = p.layout_no_wrap(line.clone(), id, col(*color));
+                    let mut at = v.to_screen(pos2(*x, *top));
+                    if *center {
+                        at.x -= g.size().x / 2.0;
+                    }
+                    let (angle, pivot) = (c.rot.0, v.to_screen(c.rot.1));
+                    let at = pivot + egui::emath::Rot2::from_angle(angle) * (at - pivot);
+                    p.add(TextShape::new(at, g, col(*color)).with_angle(angle));
                 }
             }
         }

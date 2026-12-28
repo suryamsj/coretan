@@ -487,8 +487,10 @@ impl App {
 
         if lines {
             heading(ui, "Line", t);
-            let w = [(1.0f32, "Thin"), (1.75, "Medium"), (3.5, "Bold")];
-            if let Some(v) = choices(ui, &w, Some(cur.width)) {
+            let w = [(0.0f32, "None"), (1.0, "Thin"), (1.75, "Medium"), (3.5, "Bold")];
+            // Cuma shape yang masuk akal tanpa garis.
+            let w = if shapes && !sel.is_empty() { &w[..] } else { &w[1..] };
+            if let Some(v) = choices(ui, w, Some(cur.width)) {
                 edits.push(Box::new(move |s| s.width = v));
             }
             let o: Vec<_> = Dash::ALL.iter().map(|f| (*f, f.label())).collect();
@@ -511,6 +513,18 @@ impl App {
             if let Some(v) = choices(ui, &sizes, Some(cur.font_size)) {
                 edits.push(Box::new(move |s| s.font_size = v));
             }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(2.5);
+                if swatch(ui, None, cur.text.is_none(), "Text follows the line color", t) {
+                    edits.push(Box::new(|s| s.text = None));
+                }
+                for (c, name) in STROKES {
+                    let name = format!("{name} text");
+                    if swatch(ui, Some(themed(c, self.dark)), cur.text == Some(c), &name, t) {
+                        edits.push(Box::new(move |s| s.text = Some(c)));
+                    }
+                }
+            });
         }
 
         // Konektor
@@ -557,6 +571,25 @@ impl App {
             }
         }
 
+        let mut turn = None;
+        if sel.iter().any(|e| e.connector().is_none()) {
+            heading(ui, "Angle", t);
+            let now = if let [e] = &sel[..] { e.angle.to_degrees() } else { 0.0 };
+            ui.horizontal(|ui| {
+                let mut a = now;
+                let r = ui.add(egui::DragValue::new(&mut a).suffix("°").max_decimals(1).speed(1.0));
+                name(ui, r.id, "Angle");
+                if r.changed() {
+                    turn = Some(a - now);
+                }
+                for (by, label) in [(-90.0, "Left 90°"), (90.0, "Right 90°")] {
+                    if ui.button(label).clicked() {
+                        turn = Some(by);
+                    }
+                }
+            });
+        }
+
         heading(ui, "Opacity", t);
         let mut op = cur.opacity * 100.0;
         let (slider, value) = ui
@@ -581,6 +614,9 @@ impl App {
             elem_edits.iter().for_each(|f| f(e));
         }
 
+        if let Some(by) = turn {
+            self.rotate_selection(by.to_radians());
+        }
         if !sel.is_empty() {
             self.arrange(ui, &sel, t);
         }

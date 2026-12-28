@@ -90,6 +90,12 @@ impl Exporter {
         }
         for e in elems {
             let Some(c) = scene.get(e.id) else { continue };
+            let turn = if c.rot.0 == 0.0 {
+                String::new()
+            } else {
+                let (a, p) = (c.rot.0.to_degrees(), c.rot.1);
+                format!(" transform=\"rotate({a:.3} {:.2} {:.2})\"", p.x, p.y)
+            };
             let _ = writeln!(s, "<g opacity=\"{:.2}\">", e.style.opacity);
             for p in &c.prims {
                 let _ = match p {
@@ -111,7 +117,7 @@ impl Exporter {
                         let generic = ["cursive", "sans-serif", "monospace"][*font as usize];
                         writeln!(
                             s,
-                            "<text xml:space=\"preserve\" x=\"{x:.2}\" y=\"{baseline:.2}\" text-anchor=\"{}\" font-family=\"'{}', {generic}\" font-weight=\"{}\" font-size=\"{size}\" fill=\"{}\">{}</text>",
+                            "<text{turn} xml:space=\"preserve\" x=\"{x:.2}\" y=\"{baseline:.2}\" text-anchor=\"{}\" font-family=\"'{}', {generic}\" font-weight=\"{}\" font-size=\"{size}\" fill=\"{}\">{}</text>",
                             if *center { "middle" } else { "start" },
                             esc(&f.family),
                             f.weight,

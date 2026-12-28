@@ -1,6 +1,6 @@
 //! Geometri murni: outline shape, hit-test, dan routing konektor.
 use crate::model::*;
-use egui::{Pos2, Rect, Vec2, pos2, vec2};
+use egui::{Pos2, Rect, Vec2, emath::Rot2, pos2, vec2};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::f32::consts::{PI, TAU};
@@ -250,6 +250,53 @@ pub fn anchor(kind: ShapeKind, r: Rect, side: Side) -> Pos2 {
     raycast(kind, r, side.dir())
 }
 
+/// Shape beserta rotasinya. Semua hasilnya dalam koordinat dunia.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Geo {
+    pub kind: ShapeKind,
+    pub rect: Rect,
+    pub angle: f32,
+}
+
+impl Geo {
+    pub fn turn(self, v: Vec2) -> Vec2 {
+        if self.angle == 0.0 { v } else { Rot2::from_angle(self.angle) * v }
+    }
+    /// Koordinat lokal (belum diputar) ke dunia.
+    pub fn place(self, p: Pos2) -> Pos2 {
+        let c = self.rect.center();
+        c + self.turn(p - c)
+    }
+    pub fn local(self, p: Pos2) -> Pos2 {
+        Geo { angle: -self.angle, ..self }.place(p)
+    }
+    pub fn outline(self) -> Vec<Pos2> {
+        outline(self.kind, self.rect).into_iter().map(|p| self.place(p)).collect()
+    }
+    pub fn dir(self, side: Side) -> Vec2 {
+        self.turn(side.dir())
+    }
+    pub fn anchor(self, side: Side) -> Pos2 {
+        self.place(anchor(self.kind, self.rect, side))
+    }
+    pub fn raycast(self, dir: Vec2) -> Pos2 {
+        let d = Geo { angle: -self.angle, ..self }.turn(dir);
+        self.place(raycast(self.kind, self.rect, d))
+    }
+    pub fn aabb(self) -> Rect {
+        rotated_aabb(self.rect, self.rect.center(), self.angle)
+    }
+}
+
+pub fn rotated_aabb(r: Rect, c: Pos2, angle: f32) -> Rect {
+    if angle == 0.0 {
+        return r;
+    }
+    let rot = Rot2::from_angle(angle);
+    let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].map(|p| c + rot * (p - c));
+    Rect::from_points(&pts)
+}
+
 /// Titik pada jarak `t` (0..1) sepanjang garis.
 pub fn along(pts: &[Pos2], t: f32) -> Pos2 {
     let total: f32 = pts.windows(2).map(|w| w[0].distance(w[1])).sum();
@@ -302,7 +349,7 @@ fn round_corners(p: &[Pos2], rad: f32) -> Vec<Pos2> {
     out
 }
 
-type Target = Option<(ShapeKind, Rect)>;
+type Target = Option<Geo>;
 const GAP: f32 = 3.0;
 const STUB: f32 = 22.0;
 
@@ -323,8 +370,8 @@ fn exit_dir(from: Rect, to: Rect) -> Vec2 {
 /// Hitung jalur konektor jadi polyline. Return (titik, smooth).
 pub fn connector_path(c: &Connector, sa: Target, sb: Target) -> (Vec<Pos2>, bool) {
     let point = |p: Pos2| Rect::from_min_max(p, p);
-    let ra = sa.map_or(point(c.a.pos), |s| s.1);
-    let rb = sb.map_or(point(c.b.pos), |s| s.1);
+    let ra = sa.map_or(point(c.a.pos), Geo::aabb);
+    let rb = sb.map_or(point(c.b.pos), Geo::aabb);
     let side = |e: &End| e.bind.and_then(|b| b.side);
     let to_a = c.via.first().map_or(rb, |p| point(*p));
     let to_b = c.via.last().map_or(ra, |p| point(*p));
@@ -333,16 +380,21 @@ pub fn connector_path(c: &Connector, sa: Target, sb: Target) -> (Vec<Pos2>, bool
     let resolve = |s: Target, e: &End, own: Rect, other: Rect| -> (Pos2, Vec2) {
         match s {
             None => (e.pos, dominant(other.center() - e.pos)),
-            Some((k, r)) => {
+            Some(g) => {
                 let dir = match side(e) {
-                    Some(s) => s.dir(),
+                    // Jalur siku cuma kenal empat arah, jadi sisi yang miring dibulatkan.
+                    Some(s) if c.route == Route::Elbow => {
+                        let d = dominant(g.dir(s));
+                        return (g.anchor(s) + d * GAP, d);
+                    }
+                    Some(s) => return (g.anchor(s) + g.dir(s) * GAP, g.dir(s)),
                     None if c.route == Route::Straight => {
                         let d = (other.center() - own.center()).normalized();
                         if d == Vec2::ZERO { vec2(1.0, 0.0) } else { d }
                     }
                     None => exit_dir(own, other),
                 };
-                (raycast(k, r, dir) + dir * GAP, dir)
+                (g.raycast(dir) + dir * GAP, dir)
             }
         }
     };
@@ -351,9 +403,9 @@ pub fn connector_path(c: &Connector, sa: Target, sb: Target) -> (Vec<Pos2>, bool
     // Ujung yang sisinya terkunci bikin arah sebenarnya bukan pusat shape; bidik ulang ujung satunya.
     if c.route == Route::Straight && c.via.is_empty() {
         let aim = |s: Target, e: &End, p: Pos2, cur: Pos2| match s {
-            Some((k, r)) if side(e).is_none() && !r.contains(p) => {
-                let d = (p - r.center()).normalized();
-                raycast(k, r, d) + d * GAP
+            Some(g) if side(e).is_none() && !inside(p, &g.outline()) => {
+                let d = (p - g.rect.center()).normalized();
+                g.raycast(d) + d * GAP
             }
             _ => cur,
         };
@@ -395,13 +447,23 @@ pub fn connector_path(c: &Connector, sa: Target, sb: Target) -> (Vec<Pos2>, bool
         }
         Route::Elbow => {
             let mut stub = STUB;
-            let facing = (b - a).dot(da);
+            // Shape miring: keluar dulu dari kotak luarnya sebelum belok.
+            let clear = |g: Target, p: Pos2, d: Vec2| {
+                g.map_or(0.0, |g| {
+                    let r = g.aabb();
+                    let edge = if d.x > 0.0 { r.max.x - p.x } else if d.x < 0.0 { p.x - r.min.x }
+                        else if d.y > 0.0 { r.max.y - p.y } else { p.y - r.min.y };
+                    edge.max(0.0)
+                })
+            };
+            let (ca, cb) = (clear(sa, a, da), clear(sb, b, db));
+            let facing = (b - a).dot(da) - ca - cb;
             if c.via.is_empty() && da == -db && facing > 0.0 {
                 stub = stub.min(facing / 2.0);
             }
-            let sa_stub = if sa.is_some() { stub } else { 0.0 };
-            let sb_stub = if sb.is_some() { stub } else { 0.0 };
-            let obs: Vec<Rect> = [sa, sb].into_iter().flatten().map(|s| s.1).collect();
+            let sa_stub = if sa.is_some() { stub + ca } else { 0.0 };
+            let sb_stub = if sb.is_some() { stub + cb } else { 0.0 };
+            let obs: Vec<Rect> = [sa, sb].into_iter().flatten().map(Geo::aabb).collect();
             let mut stops = vec![a + da * sa_stub];
             stops.extend(&c.via);
             stops.push(b + db * sb_stub);

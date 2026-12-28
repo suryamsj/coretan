@@ -72,6 +72,7 @@ fn bound(id: Id, side: Option<Side>, head: Head) -> End {
 #[test]
 fn elbow_never_cuts_through_its_shapes() {
     let a = Rect::from_min_size(pos2(0.0, 0.0), vec2(120.0, 80.0));
+    let geo = |r, angle| Some(geom::Geo { kind: ShapeKind::Rect, rect: r, angle });
     let sides = [None, Some(Side::Top), Some(Side::Right), Some(Side::Bottom), Some(Side::Left)];
     for (dx, dy) in [(260., 0.), (260., 200.), (0., 220.), (-300., 40.), (-240., -200.), (30., 180.), (190., -30.)] {
         let b = a.translate(vec2(dx, dy));
@@ -83,7 +84,17 @@ fn elbow_never_cuts_through_its_shapes() {
                     route: Route::Elbow,
                     via: vec![],
                 };
-                let (p, _) = geom::connector_path(&c, Some((ShapeKind::Rect, a)), Some((ShapeKind::Rect, b)));
+                // Shape miring: cukup nggak masuk ke outline-nya.
+                for angle in [0.4, 1.2, 2.5] {
+                    let (ga, gb) = (geo(a, angle), geo(b, -angle));
+                    let (p, _) = geom::connector_path(&c, ga, gb);
+                    for g in [ga, gb].into_iter().flatten() {
+                        let core = geom::Geo { rect: g.rect.shrink(4.0), ..g }.outline();
+                        let hit = p.windows(2).any(|w| (0..=20).any(|i| geom::inside(w[0].lerp(w[1], i as f32 / 20.0), &core)));
+                        assert!(!hit || g.aabb().intersects(ga.unwrap().aabb().intersect(gb.unwrap().aabb())), "{angle} {dx},{dy} {sa:?}->{sb:?}");
+                    }
+                }
+                let (p, _) = geom::connector_path(&c, geo(a, 0.0), geo(b, 0.0));
                 let hits = |r: Rect| {
                     let r = r.shrink(2.0);
                     p.windows(2).any(|w| (0..=20).any(|i| r.contains(w[0].lerp(w[1], i as f32 / 20.0))))
@@ -373,7 +384,7 @@ pub fn demo() -> Doc {
         n += 1;
         let mut style = Style::default();
         f(&mut style);
-        v.push(Element { id: n, seed: n * 7919, group: None, style, text: text.into(), kind });
+        v.push(Element { id: n, seed: n * 7919, group: None, style, text: text.into(), angle: 0.0, kind });
         n
     };
     let s = |shape, x: f32, y: f32, w: f32, h: f32| Kind::Shape {
@@ -460,4 +471,69 @@ fn default_sizes_center_on_the_grid() {
         let s = crate::app::default_size(*k);
         assert!(s.x % 20.0 == 0.0 && s.y % 20.0 == 0.0, "{k:?}");
     }
+}
+
+#[test]
+fn rotate_by_handle_then_resize_keeps_far_corner() {
+    let mut h = harness(Doc::default());
+    let a = shape(&mut h, ShapeKind::Rect, 0.0, 0.0, 200.0, 100.0);
+    h.state_mut().selection = vec![a];
+    h.step();
+    // Dari sudut kanan atas ke titik yang diputar 90 derajat terhadap pusat (100,50).
+    let from = pos2(220.0, -20.0);
+    drag(&mut h, from, pos2(100.0 + 70.0, 50.0 + 120.0));
+    let e = h.state().get(a).unwrap().clone();
+    assert!((e.angle - std::f32::consts::FRAC_PI_2).abs() < 0.001, "{}", e.angle);
+    let g = e.geo().unwrap();
+    assert!(g.aabb().size().x < 101.0 && g.aabb().size().y > 199.0);
+
+    // Tarik pegangan bawah-kanan (lokal); sudut kiri atas lokal harus diam.
+    let fixed = g.place(g.rect.left_top());
+    let grab = g.place(g.rect.max + vec2(5.0, 5.0));
+    drag(&mut h, grab, grab + vec2(-40.0, 60.0));
+    let g2 = h.state().get(a).unwrap().geo().unwrap();
+    assert!(g2.place(g2.rect.left_top()).distance(fixed) < 0.5);
+    assert!(g2.rect.width() > g.rect.width() + 50.0);
+
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert_eq!(h.state().get(a).unwrap().angle, 0.0);
+}
+
+#[test]
+fn rotated_text_does_not_drift() {
+    let mut h = harness(demo());
+    let id = h.state().elems().iter().find(|e| e.is_text()).unwrap().id;
+    h.state_mut().selection = vec![id];
+    h.state_mut().rotate_selection(0.7);
+    h.run_steps(2);
+    let before = h.state().doc.clone();
+    h.run_steps(20);
+    assert_eq!(h.state().doc, before);
+}
+
+#[test]
+fn opens_version_1_files() {
+    let old = r#"{"coretan":1,"pages":[{"name":"P","elements":[{"id":1,"seed":5,"style":{"stroke":[1,2,3],"fill":null,
+        "fill_style":"Solid","width":1.0,"dash":"Solid","sketch":0,"opacity":1.0,"font":"Sans","font_size":20.0},
+        "kind":{"Shape":{"shape":"Rect","rect":{"min":{"x":0,"y":0},"max":{"x":9,"y":9}},"wrap":false}}}]}]}"#;
+    let d = Doc::from_json(old).unwrap();
+    assert_eq!((d.coretan, d.pages[0].elements[0].angle), (FORMAT_VERSION, 0.0));
+}
+
+#[test]
+fn screenshot_rotation() {
+    let mut h = harness(demo());
+    for (id, a) in [(2, 0.35), (3, -0.3), (4, 0.6), (7, -0.2), (8, -0.12)] {
+        h.state_mut().selection = vec![id];
+        h.state_mut().rotate_selection(a);
+    }
+    h.state_mut().selection = vec![2];
+    h.run_steps(2);
+    h.state_mut().fit(false);
+    h.run_steps(2);
+    shot(&mut h, "rotated.png");
+    let png = h.state().render_png(false, true).unwrap();
+    std::fs::write(shots().join("rotated-export.png"), png).unwrap();
 }

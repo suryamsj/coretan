@@ -5,9 +5,10 @@ use crate::geom;
 use crate::model::*;
 use crate::scene::{self, Scene, View};
 use egui::{
-    Align, Context, CursorIcon, Event, FontId, Id as UiId, Key, Modifiers, Pos2, Rect, Sense,
+    Align, Context, emath::Rot2, CursorIcon, Event, FontId, Id as UiId, Key, Modifiers, Pos2, Rect, Sense,
     Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
+use std::f32::consts::FRAC_PI_4;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -26,7 +27,8 @@ enum Drag {
     None,
     Pan,
     Move { start: Pos2, orig: Vec<Element>, bounds: Rect, moved: bool, clicked: Id },
-    Resize { handle: Vec2, orig: Vec<Element>, bounds: Rect },
+    Resize { handle: Vec2, orig: Vec<Element>, bounds: Rect, angle: f32 },
+    Rotate { orig: Vec<Element>, center: Pos2, from: f32, angle: f32 },
     Create { id: Id, start: Pos2 },
     End { id: Id, first: bool, fresh: bool },
     Via { id: Id, ix: usize, insert: bool, start: Pos2 },
@@ -227,7 +229,7 @@ impl App {
         }
         // JSON aman untuk integer sampai 2^53.
         let seed = (nanos ^ id.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 12;
-        self.elems_mut().push(Element { id, seed, group: None, style, text: String::new(), kind });
+        self.elems_mut().push(Element { id, seed, group: None, style, text: String::new(), angle: 0.0, kind });
         id
     }
 
@@ -241,14 +243,30 @@ impl App {
     }
 
     fn box_of(&self, e: &Element) -> Rect {
-        match &e.kind {
-            Kind::Shape { rect, .. } => *rect,
+        match e.geo() {
+            Some(g) => g.aabb(),
             _ => self.scene.get(e.id).map_or(Rect::NOTHING, |c| Rect::from_points(&c.path)),
         }
     }
 
     fn selection_box(&self) -> Option<Rect> {
         self.selected().map(|e| self.box_of(e)).reduce(|a, b| a.union(b))
+    }
+
+    /// Bingkai pegangan: ikut miring kalau yang dipilih cuma satu shape.
+    fn frame(&self) -> Option<(Rect, f32)> {
+        match self.single().and_then(Element::geo) {
+            Some(g) => Some((g.rect, g.angle)),
+            None => Some((self.selection_box()?, 0.0)),
+        }
+    }
+
+    pub fn rotate_selection(&mut self, by: f32) {
+        let Some((r, _)) = self.frame() else { return };
+        let ids = self.selection.clone();
+        for e in self.elems_mut().iter_mut().filter(|e| ids.contains(&e.id)) {
+            e.rotate(r.center(), by);
+        }
     }
 
     /// Lengkapi pilihan dengan semua anggota grupnya.
@@ -727,12 +745,13 @@ impl App {
             if !c.bounds.expand(tol + e.style.width).contains(p) {
                 continue;
             }
-            if c.label.is_positive() && c.label.contains(p) {
+            let geo = e.geo();
+            if c.label.is_positive() && c.label.contains(geo.map_or(p, |g| g.local(p))) {
                 return Some(e.id);
             }
-            match e.shape() {
-                Some((k, r)) => {
-                    let poly = geom::outline(k, r);
+            match geo {
+                Some(g) => {
+                    let (k, r, poly) = (g.kind, g.rect, g.outline());
                     let is_in = geom::inside(p, &poly);
                     let near = geom::dist_polyline(p, &poly, true) < tol;
                     if near || is_in && (e.style.fill.is_some() || k == ShapeKind::Text) {
@@ -757,16 +776,16 @@ impl App {
             .iter()
             .filter(|e| Some(e.id) != exclude)
             .filter_map(|e| {
-                let (k, r) = e.shape()?;
+                let g = e.geo()?;
                 let side = SIDES
                     .into_iter()
-                    .map(|s| (geom::anchor(k, r, s).distance(p), s))
+                    .map(|s| (g.anchor(s).distance(p), s))
                     .filter(|s| s.0 < 13.0 / z)
                     .min_by(|a, b| a.0.total_cmp(&b.0))
                     .map(|s| s.1);
-                let poly = geom::outline(k, r);
+                let poly = g.outline();
                 (side.is_some() || geom::inside(p, &poly) || geom::dist_polyline(p, &poly, true) < 8.0 / z)
-                    .then_some((r.area(), Bind { id: e.id, side }))
+                    .then_some((g.rect.area(), Bind { id: e.id, side }))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|x| x.1)
@@ -778,9 +797,9 @@ impl App {
 
     /// Titik "+" di luar tiap sisi untuk bikin sambungan cepat.
     fn quick_dots(&self, id: Id) -> Option<[(Side, Pos2); 4]> {
-        let (k, r) = self.get(id)?.shape().filter(|s| s.0 != ShapeKind::Text)?;
+        let g = self.get(id)?.geo().filter(|g| g.kind != ShapeKind::Text)?;
         let v = self.view();
-        Some(SIDES.map(|s| (s, v.to_screen(geom::anchor(k, r, s)) + s.dir() * 22.0)))
+        Some(SIDES.map(|s| (s, v.to_screen(g.anchor(s)) + g.dir(s) * 22.0)))
     }
 
     /// Shape yang titik cepatnya sedang tampil.
@@ -795,7 +814,7 @@ impl App {
         let v = self.view();
         self.elems()
             .iter()
-            .filter_map(|e| Some((e.id, e.shape().filter(|s| s.0 != ShapeKind::Text)?.1)))
+            .filter_map(|e| Some((e.id, e.geo().filter(|g| g.kind != ShapeKind::Text)?.aabb())))
             .filter(|(_, r)| v.rect(*r).expand(30.0).contains(p))
             .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
             .map(|x| x.0)
@@ -850,7 +869,13 @@ impl App {
                 let size = scene::layout(ctx, &e.style, &e.text, if *wrap { rect.width() + 0.5 } else { f32::INFINITY })
                     .size();
                 let w = if *wrap { rect.width() } else { size.x.max(4.0) };
-                rect.max = rect.min + vec2(w, size.y);
+                let new = vec2(w, size.y);
+                if (new - rect.size()).length() > 0.01 {
+                    // Sudut kiri atas yang kelihatan harus diam, juga saat teksnya miring.
+                    let g = geom::Geo { kind: ShapeKind::Text, rect: *rect, angle: e.angle };
+                    let c = g.place(rect.min) + g.turn(new / 2.0);
+                    *rect = Rect::from_center_size(c, new);
+                }
             }
         }
     }
@@ -977,10 +1002,17 @@ impl App {
                 return;
             }
         }
-        if let Some(h) = self.handle_at(screen) {
-            let bounds = self.selection_box().unwrap();
+        if let (Some(q), Some((r, angle))) = (self.rotate_handle(), self.frame()) {
+            if q.distance(screen) < 10.0 {
+                let orig = self.selected().cloned().collect();
+                let from = (p - r.center()).angle();
+                self.drag = Drag::Rotate { orig, center: r.center(), from, angle };
+                return;
+            }
+        }
+        if let (Some(h), Some((bounds, angle))) = (self.handle_at(screen), self.frame()) {
             let orig = self.selected().cloned().collect();
-            self.drag = Drag::Resize { handle: h, orig, bounds };
+            self.drag = Drag::Resize { handle: h, orig, bounds, angle };
             return;
         }
         if let Some(id) = self.quick_target(Some(screen)) {
@@ -1037,8 +1069,18 @@ impl App {
     }
 
     fn handle_pos(&self, h: Vec2) -> Option<Pos2> {
-        let r = self.view().rect(self.selection_box()?).expand(5.0);
-        Some(r.center() + h * r.size() / 2.0)
+        let (r, angle) = self.frame()?;
+        let r = self.view().rect(r).expand(5.0);
+        Some(r.center() + Rot2::from_angle(angle) * (h * r.size() / 2.0))
+    }
+
+    /// Pegangan putar, di luar sudut kanan atas supaya nggak rebutan sama titik sambung.
+    fn rotate_handle(&self) -> Option<Pos2> {
+        if !self.resizable() || self.tool != Tool::Select {
+            return None;
+        }
+        let (_, angle) = self.frame()?;
+        Some(self.handle_pos(vec2(1.0, -1.0))? + Rot2::from_angle(angle) * vec2(15.0, -15.0))
     }
 
     fn handle_at(&self, screen: Pos2) -> Option<Vec2> {
@@ -1162,7 +1204,7 @@ impl App {
                     if let Some(path) = self.scene.get(*id).map(|c| &c.path) {
                         let o = if *first { path[path.len() - 1] } else { path[0] };
                         let d = p - o;
-                        let step = std::f32::consts::FRAC_PI_4;
+                        let step = FRAC_PI_4;
                         let dir = Vec2::angled((d.angle() / step).round() * step);
                         q = o + dir * d.dot(dir);
                     }
@@ -1217,11 +1259,35 @@ impl App {
                     }
                 }
             }
-            Drag::Resize { handle, orig, bounds } => {
+            Drag::Rotate { orig, center, from, angle } => {
+                let mut to = *angle + (p - *center).angle() - *from;
+                let step = if m.shift { 15f32 } else { 45.0 }.to_radians();
+                let near = (to / step).round() * step;
+                // Shift mengunci tiap 15 derajat; tanpa Shift cuma lengket di dekat 45 derajat.
+                if m.shift || !m.command && (to - near).abs() < 2.5f32.to_radians() {
+                    to = near;
+                }
+                for o in orig.iter() {
+                    let mut e = o.clone();
+                    e.rotate(*center, to - *angle);
+                    if let Some(x) = self.get_mut(e.id) {
+                        *x = e;
+                    }
+                }
+            }
+            Drag::Resize { handle, orig, bounds, angle } => {
                 let h = *handle;
                 let corner = h.x != 0.0 && h.y != 0.0;
                 let has_text = orig.iter().any(Element::is_text);
-                let q = if has_text { p } else { self.snapped(p) };
+                // Shape miring diubah ukurannya di koordinat lokalnya sendiri.
+                let turn = geom::Geo { kind: ShapeKind::Rect, rect: *bounds, angle: *angle };
+                let q = if *angle != 0.0 {
+                    turn.local(p)
+                } else if has_text {
+                    p
+                } else {
+                    self.snapped(p)
+                };
                 let mut r = *bounds;
                 let min = 10.0;
                 if h.x > 0.0 { r.max.x = q.x.max(r.min.x + min) }
@@ -1239,10 +1305,16 @@ impl App {
                     );
                     r = Rect::from_two_pos(fix, fix + h * s);
                 }
-                let (k, from) = (r.size() / old, bounds.min);
+                let k = r.size() / old;
                 for o in orig.iter() {
                     let mut e = o.clone();
-                    e.map_points(|q| r.min + (q - from) * k);
+                    if *angle != 0.0 {
+                        if let Kind::Shape { rect, .. } = &mut e.kind {
+                            *rect = Rect::from_center_size(turn.place(r.center()), r.size());
+                        }
+                    } else {
+                        e.scale(*bounds, r);
+                    }
                     if e.is_text() {
                         if corner {
                             e.style.font_size = (o.style.font_size * k.x).clamp(4.0, 400.0);
@@ -1327,18 +1399,23 @@ impl App {
     /// Klik titik cepat: gandakan shape ke arah itu dan langsung sambungkan.
     pub fn quick_clone(&mut self, from: Id, side: Side) {
         let Some(src) = self.get(from).cloned() else { return };
-        let Some((shape, r)) = src.shape() else { return };
+        let Some(g) = src.geo() else { return };
+        let (shape, r) = (g.kind, g.rect);
         let gap = 80.0;
-        let base = r.translate(side.dir() * (r.size() + vec2(gap, gap)));
-        let across = side.dir().rot90() * (r.size() + vec2(30.0, 30.0));
-        let busy = |c: Rect| self.elems().iter().filter_map(Element::shape).any(|s| s.1.intersects(c));
+        let base = r.translate(g.turn(side.dir() * (r.size() + vec2(gap, gap))));
+        let across = g.turn(side.dir().rot90() * (r.size() + vec2(30.0, 30.0)));
+        let busy = |c: Rect| {
+            let c = geom::Geo { rect: c, ..g }.aabb();
+            self.elems().iter().filter_map(Element::geo).any(|s| s.aabb().intersects(c))
+        };
         let rect = [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0]
             .into_iter()
             .map(|k| base.translate(across * k))
             .find(|c| !busy(*c))
             .unwrap_or(base);
         let id = self.add_shape(shape, rect);
-        self.get_mut(id).unwrap().style = src.style.clone();
+        let new = self.get_mut(id).unwrap();
+        (new.style, new.angle) = (src.style.clone(), src.angle);
         let end = |id, side, head| End { pos: Pos2::ZERO, bind: Some(Bind { id, side: Some(side) }), head };
         let con = self
             .add_connector(end(from, side, self.heads.0), end(id, side.opposite(), self.heads.1));
@@ -1575,8 +1652,14 @@ impl App {
             (_, 0.0) => CursorIcon::ResizeVertical,
             _ => CursorIcon::ResizeHorizontal,
         };
+        // Kursor panah ikut arah pegangan yang sudah miring, dibulatkan ke 45 derajat.
+        let turned = |h: Vec2, by: f32| {
+            let d = Vec2::angled(((h.angle() + by) / FRAC_PI_4).round() * FRAC_PI_4);
+            vec2(d.x.round(), d.y.round())
+        };
         match (&self.drag, self.tool, hover) {
-            (Drag::Resize { handle, .. }, ..) => resize(*handle),
+            (Drag::Resize { handle, angle, .. }, ..) => resize(turned(*handle, *angle)),
+            (Drag::Rotate { .. }, ..) => CursorIcon::Grabbing,
             (Drag::Move { moved: true, .. }, ..) => CursorIcon::Move,
             (Drag::None, Tool::Select, Some(p)) => {
                 let dot = self
@@ -1585,8 +1668,10 @@ impl App {
                     .is_some_and(|d| d.iter().any(|x| x.1.distance(p) < 10.0));
                 if self.editing.as_ref().is_some_and(|e| e.rect.contains(p)) {
                     CursorIcon::Text
-                } else if let Some(h) = self.handle_at(p) {
-                    resize(h)
+                } else if self.rotate_handle().is_some_and(|q| q.distance(p) < 10.0) {
+                    CursorIcon::Grab
+                } else if let (Some(h), Some((_, angle))) = (self.handle_at(p), self.frame()) {
+                    resize(turned(h, angle))
                 } else if dot {
                     CursorIcon::PointingHand
                 } else if self.hit(self.view().to_world(p)).is_some() {
@@ -1657,11 +1742,22 @@ impl App {
         };
         let creating = matches!(self.drag, Drag::Create { .. } | Drag::Draw { .. });
         if self.resizable() && !creating {
-            if let Some(b) = self.selection_box() {
-                p.rect_stroke(v.rect(b).expand(5.0), 2.0, thin, StrokeKind::Middle);
+            if self.frame().is_some() {
+                let at = |h: Vec2| self.handle_pos(h).unwrap();
+                p.add(Shape::closed_line([0, 2, 4, 6].map(|i| at(HANDLES[i])).to_vec(), thin));
                 for h in HANDLES {
-                    let r = Rect::from_center_size(self.handle_pos(h).unwrap(), Vec2::splat(7.0));
-                    p.rect(r, 2.0, t.paper, thin, StrokeKind::Middle);
+                    p.rect(Rect::from_center_size(at(h), Vec2::splat(7.0)), 2.0, t.paper, thin, StrokeKind::Middle);
+                }
+                if let Some(q) = self.rotate_handle() {
+                    // Panah melingkar.
+                    let hot = hover.is_some_and(|h| h.distance(q) < 10.0) || matches!(self.drag, Drag::Rotate { .. });
+                    let ink = Stroke::new(1.5, if hot { t.paper } else { t.accent });
+                    p.circle(q, 8.0, if hot { t.accent } else { t.paper }, Stroke::new(1.0, t.accent));
+                    let arc: Vec<Pos2> =
+                        (0..=12).map(|i| q + Vec2::angled(-3.6 + i as f32 / 12.0 * 4.2) * 4.0).collect();
+                    let (tip, d) = (arc[12], Vec2::angled(0.6 + 1.3));
+                    p.add(Shape::line(arc, ink));
+                    p.add(Shape::line(vec![tip - d * 2.8 + d.rot90() * 2.6, tip, tip - d * 2.8 - d.rot90() * 2.6], ink));
                 }
             }
         } else if let Some(e) = self.single().filter(|e| e.connector().is_some() && editing.is_none()) {
@@ -1680,7 +1776,8 @@ impl App {
                 let hot = hover.is_some_and(|h| h.distance(q) < 10.0);
                 let (r, col) = if hot { (9.0, t.accent) } else { (6.0, t.accent.gamma_multiply(0.35)) };
                 p.circle_filled(q, r, col);
-                let (d, n) = (side.dir() * r * 0.45, side.dir().rot90() * r * 0.45);
+                let dir = self.quick_target(hover).and_then(|i| self.get(i)?.geo()).map_or(side.dir(), |g| g.dir(side));
+                let (d, n) = (dir * r * 0.45, dir.rot90() * r * 0.45);
                 p.add(Shape::line(vec![q - d * 0.4 + n, q + d * 0.7, q - d * 0.4 - n], Stroke::new(1.5, t.paper)));
             }
         }
@@ -1693,12 +1790,12 @@ impl App {
             (Drag::None, Tool::Arrow | Tool::Line, Some(h)) => self.bind_at(v.to_world(h), None),
             _ => None,
         };
-        if let Some((b, (k, r))) = target.and_then(|b| Some((b, self.get(b.id)?.shape()?))) {
-            let pts = geom::outline(k, r).iter().map(|q| v.to_screen(*q)).collect();
+        if let Some((b, g)) = target.and_then(|b| Some((b, self.get(b.id)?.geo()?))) {
+            let pts = g.outline().iter().map(|q| v.to_screen(*q)).collect();
             p.add(Shape::closed_line(pts, Stroke::new(4.0, t.accent.gamma_multiply(0.3))));
             for s in SIDES {
                 let on = b.side == Some(s);
-                knob(v.to_screen(geom::anchor(k, r, s)), if on { 6.5 } else { 4.0 }, on);
+                knob(v.to_screen(g.anchor(s)), if on { 6.5 } else { 4.0 }, on);
             }
         }
 

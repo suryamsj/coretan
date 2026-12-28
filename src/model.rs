@@ -1,5 +1,6 @@
 //! Model dokumen: semua yang disimpan ke file `.coretan`.
-use egui::{Pos2, Rect, Vec2};
+use crate::geom::Geo;
+use egui::{Pos2, Rect, Vec2, emath::Rot2};
 use serde::{Deserialize, Serialize};
 
 pub type Id = u64;
@@ -71,6 +72,9 @@ pub struct Style {
     pub opacity: f32,
     pub font: Font,
     pub font_size: f32,
+    /// `None` = ikut warna garis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<Rgb>,
 }
 
 impl Default for Style {
@@ -85,6 +89,7 @@ impl Default for Style {
             opacity: 1.0,
             font: Font::Hand,
             font_size: 20.0,
+            text: None,
         }
     }
 }
@@ -120,6 +125,13 @@ pub enum Kind {
     Draw { pts: Vec<Pos2> },
 }
 
+/// Ke rentang -180..180 derajat, dan nol yang beneran nol.
+pub fn norm_angle(a: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    let a = (a + PI).rem_euclid(TAU) - PI;
+    if a.abs() < 1e-4 { 0.0 } else { a }
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Element {
     pub id: Id,
@@ -129,7 +141,14 @@ pub struct Element {
     pub style: Style,
     #[serde(default)]
     pub text: String,
+    /// Rotasi shape dalam radian, searah jarum jam, berporos di tengah `rect`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angle: f32,
     pub kind: Kind,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 impl Element {
@@ -138,6 +157,9 @@ impl Element {
             Kind::Shape { shape, rect, .. } => Some((*shape, *rect)),
             _ => None,
         }
+    }
+    pub fn geo(&self) -> Option<Geo> {
+        self.shape().map(|(kind, rect)| Geo { kind, rect, angle: self.angle })
     }
     pub fn connector(&self) -> Option<&Connector> {
         match &self.kind {
@@ -153,6 +175,33 @@ impl Element {
     }
     pub fn is_text(&self) -> bool {
         matches!(self.kind, Kind::Shape { shape: ShapeKind::Text, .. })
+    }
+
+    /// Putar mengelilingi `c`. Shape ikut miring, coretan dan titik konektor dipindah titiknya.
+    pub fn rotate(&mut self, c: Pos2, by: f32) {
+        let r = Rot2::from_angle(by);
+        let turn = |p: Pos2| c + r * (p - c);
+        match &mut self.kind {
+            Kind::Shape { rect, .. } => {
+                *rect = Rect::from_center_size(turn(rect.center()), rect.size());
+                self.angle = norm_angle(self.angle + by);
+            }
+            _ => self.map_points(turn),
+        }
+    }
+
+    /// Skala dari kotak `from` ke `to`. Shape miring dipertahankan sudutnya.
+    pub fn scale(&mut self, from: Rect, to: Rect) {
+        let k = to.size() / from.size().max(Vec2::splat(0.1));
+        let map = |p: Pos2| to.min + (p - from.min) * k;
+        match &mut self.kind {
+            Kind::Shape { rect, .. } if self.angle != 0.0 => {
+                let (s, c) = (self.angle.sin().powi(2), self.angle.cos().powi(2));
+                let size = rect.size() * Vec2::new(c * k.x + s * k.y, s * k.x + c * k.y);
+                *rect = Rect::from_center_size(map(rect.center()), size);
+            }
+            _ => self.map_points(map),
+        }
     }
 
     /// Petakan semua titik. Ujung konektor yang nempel ke shape dibiarkan, dia ikut shape-nya.
@@ -187,7 +236,8 @@ impl Page {
     }
 }
 
-pub const FORMAT_VERSION: u32 = 1;
+/// 2: rotasi, warna teks sendiri, gambar.
+pub const FORMAT_VERSION: u32 = 2;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Doc {
@@ -211,6 +261,7 @@ impl Doc {
         if doc.coretan > FORMAT_VERSION {
             return Err(format!("This file was made by a newer Coretan (format {}).", doc.coretan));
         }
+        doc.coretan = FORMAT_VERSION;
         if doc.pages.is_empty() {
             doc.pages = Doc::default().pages;
         }
