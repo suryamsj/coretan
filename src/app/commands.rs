@@ -1,5 +1,5 @@
 //! Menjalankan perintah, dari mana pun datangnya.
-use super::{App, Dialog, Pending};
+use super::{App, Dialog, Pending, Tab};
 use crate::command::{Command, Status};
 use crate::domain::layout::Flow;
 use crate::lang::Lang;
@@ -134,6 +134,7 @@ impl App {
             Command::DarkMode => self.set_dark(ctx, !self.prefs.dark),
             Command::English => self.set_lang(Lang::English),
             Command::Indonesian => self.set_lang(Lang::Indonesian),
+            Command::Settings => self.dialog = Some(Dialog::Settings(Tab::Appearance)),
             Command::Shortcuts => self.dialog = Some(Dialog::Help),
             Command::SaveTemplate => self.open_save_template(),
             Command::Find => self.open_find(),

@@ -16,6 +16,7 @@ pub enum Command {
     ExportPngTransparent,
     ExportSvg,
     ExportPdf,
+    Settings,
     Quit,
     Undo,
     Redo,
@@ -72,7 +73,7 @@ pub struct Status {
 use Command::*;
 use Item::*;
 
-/// `Quit` nggak ada di sini karena tempatnya beda di tiap sistem operasi.
+/// `Settings` dan `Quit` nggak ada di sini karena tempatnya beda di tiap sistem operasi.
 pub const MENUS: &[(&str, &[Item])] = &[
     (
         "File",
@@ -162,7 +163,7 @@ impl Command {
             Do(c) | Toggle(c) => Some(*c),
             Line => None,
         });
-        listed.chain([Quit])
+        listed.chain([Settings, Quit])
     }
 
     pub fn label(self) -> &'static str {
@@ -179,6 +180,7 @@ impl Command {
             ExportPng => "Export as PNG...",
             ExportPngTransparent => "Export as transparent PNG...",
             ExportSvg => "Export as SVG...",
+            Settings => "Settings...",
             Quit if cfg!(windows) => "Exit",
             Quit => "Quit Coretan",
             Undo => "Undo",
@@ -228,6 +230,7 @@ impl Command {
             Open => (false, Key::O),
             Save => (false, Key::S),
             SaveAs => (true, Key::S),
+            Settings => (false, Key::Comma),
             Quit => (false, Key::Q),
             Undo => (false, Key::Z),
             Redo => (true, Key::Z),
@@ -302,6 +305,7 @@ impl Command {
                     | English
                     | Indonesian
                     | Shortcuts
+                    | Settings
             )
     }
 }

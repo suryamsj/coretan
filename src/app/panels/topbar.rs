@@ -1,4 +1,4 @@
-//! Pil kecil di kanan atas: tampilan halaman, tema, presentasi.
+//! Pil kecil di kanan atas: tampilan halaman, presentasi, panel gaya, pengaturan.
 use super::{EDGE, pill};
 use crate::app::App;
 use crate::command::Command;
@@ -21,10 +21,9 @@ impl App {
                     }
                 }
                 ui.add_space(6.0);
-                let theme_icon = if self.prefs.dark { Icon::Sun } else { Icon::Moon };
-                self.command_icon(ui, t, Command::DarkMode, theme_icon);
                 self.command_icon(ui, t, Command::Present, Icon::Play);
                 self.command_icon(ui, t, Command::RightSidebar, Icon::RightSidebar);
+                self.command_icon(ui, t, Command::Settings, Icon::Settings);
             });
         });
     }
@@ -32,8 +31,7 @@ impl App {
     pub fn command_icon(&mut self, ui: &mut Ui, t: &Theme, c: Command, icon: Icon) {
         let ctx = ui.ctx().clone();
         let key = c.shortcut().map(|s| ctx.format_shortcut(&s)).unwrap_or_default();
-        // Tema sudah kelihatan dari matahari/bulannya, jadi nggak perlu disorot.
-        let on = c != Command::DarkMode && self.status(&ctx, c).checked;
+        let on = self.status(&ctx, c).checked;
         if IconButton::new(icon, c.label()).key(&key).tinted(on).show(ui, t).clicked() {
             self.run(&ctx, c);
         }

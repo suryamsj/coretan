@@ -27,4 +27,6 @@ cat > "$APP/Contents/Info.plist" <<P
 </dict></plist>
 P
 codesign --force --sign - "$APP"
+# Tanpa tanggal baru, Finder terus menampilkan ikon lama dari cache-nya.
+touch "$APP"
 echo "Jadi: $APP"

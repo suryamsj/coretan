@@ -14,9 +14,9 @@ pub enum Icon {
     Eraser,
     Shape(ShapeKind),
     Lock,
-    Sun,
-    Moon,
     RightSidebar,
+    /// Dua penggeser.
+    Settings,
     /// Tingkat coretan, 0 = rapi.
     Look(u8),
     Fill(FillStyle),
@@ -155,20 +155,16 @@ pub fn paint(p: &Painter, icon: Icon, r: Rect, color: Color32) {
             pen.frame(0.15, 0.45, 0.7, 0.48);
             pen.arc((0.5, 0.45), 0.24, 0.5, 0.5);
         }
-        Icon::Sun => {
-            pen.arc((0.5, 0.5), 0.2, 0.0, 1.0);
-            for i in 0..8 {
-                let d = Vec2::angled(i as f32 / 8.0 * TAU);
-                pen.line(&[(0.5 + d.x * 0.33, 0.5 + d.y * 0.33), (0.5 + d.x * 0.47, 0.5 + d.y * 0.47)]);
-            }
-        }
-        Icon::Moon => {
-            pen.arc((0.48, 0.52), 0.4, 0.0, 0.75);
-            pen.arc((0.68, 0.32), 0.28, 0.69, -0.63);
-        }
         Icon::RightSidebar => {
             pen.frame(0.05, 0.14, 0.9, 0.72);
             pen.solid(0.65, 0.14, 0.3, 0.72);
+        }
+        Icon::Settings => {
+            for (y, x) in [(0.28, 0.66), (0.72, 0.34)] {
+                pen.line(&[(0.05, y), (x - 0.13, y)]);
+                pen.line(&[(x + 0.13, y), (0.95, y)]);
+                pen.arc((x, y), 0.13, 0.0, 1.0);
+            }
         }
         Icon::Look(0) => pen.frame(0.1, 0.2, 0.8, 0.6),
         Icon::Look(level) => {

@@ -12,7 +12,7 @@ fn present_walks_filled_pages_and_returns() {
     let mut h = harness(doc);
     h.state_mut().queue.push(Command::Present);
     h.run_steps(3);
-    assert!(h.query_by_label("Dark mode").is_none());
+    assert!(h.query_by_label("Settings...").is_none());
     shot(&mut h, "present.png");
     // Perintah edit mati selama presentasi.
     h.state_mut().queue.push(Command::SelectAll);
@@ -28,7 +28,7 @@ fn present_walks_filled_pages_and_returns() {
     assert_eq!(h.state().editor.page, 2);
     assert_eq!(h.state().editor.doc.pages.len(), before.pages.len());
     assert_eq!(h.state().editor.doc.pages[0].elements.len(), before.pages[0].elements.len());
-    assert!(h.query_by_label("Dark mode").is_some());
+    assert!(h.query_by_label("Settings...").is_some());
 }
 
 #[test]

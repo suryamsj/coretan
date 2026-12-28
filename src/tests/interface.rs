@@ -156,8 +156,119 @@ fn smallest_window_still_fits() {
     h.state_mut().editor.selection = vec![2];
     h.run_steps(4);
     let screen = Rect::from_min_size(Pos2::ZERO, vec2(760.0, 480.0));
-    for label in ["Select", "Keep tool after drawing", "Dark mode", "Add page", "Fit page"] {
+    for label in ["Select", "Keep tool after drawing", "Settings...", "Add page", "Fit page"] {
         assert!(screen.contains_rect(h.get_by_label(label).rect()), "{label}");
     }
     shot(&mut h, "small.png");
+}
+
+/// Tulisan dan tombol tetap kebaca di semua tema.
+#[test]
+fn every_theme_is_readable() {
+    let light = |c: egui::Color32| {
+        let f = |v: u8| {
+            let v = v as f32 / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+    };
+    let contrast = |a, b| {
+        let (a, b): (f32, f32) = (light(a), light(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    };
+    for skin in Skin::ALL {
+        for dark in [false, true] {
+            let t = theme(skin, dark);
+            for (what, a, b, least) in [
+                ("text", t.text, t.panel, 7.0),
+                ("text raised", t.text, t.raised, 7.0),
+                ("muted", t.muted, t.panel, 4.5),
+                ("muted raised", t.muted, t.raised, 4.5),
+                ("accent", t.accent, t.panel, 4.5),
+                ("button", t.paper, t.accent, 4.5),
+                ("guide", t.guide, t.paper, 3.0),
+            ] {
+                assert!(contrast(a, b) >= least, "{skin:?} {dark} {what}: {}", contrast(a, b));
+            }
+        }
+    }
+}
+
+#[test]
+fn settings_apply_right_away() {
+    let mut h = harness(demo());
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
+    h.run_steps(3);
+    shot(&mut h, "settings.png");
+    h.get_by_label("Grape").click();
+    h.run_steps(2);
+    h.get_by_label("Dark").click();
+    h.run_steps(2);
+    let p = h.state().prefs;
+    assert_eq!((p.skin, p.dark, p.follow_system), (Skin::Grape, true, false));
+    assert_eq!(h.ctx.global_style().visuals.panel_fill, theme(Skin::Grape, true).panel);
+    shot(&mut h, "settings-grape.png");
+    // Bentuk yang lagi ada nggak ikut berubah.
+    let before = h.state().editor.doc.clone();
+    h.get_by_label("Drawing").click();
+    h.run_steps(2);
+    h.get_by_label("Clean").click();
+    h.get_by_label("Regular").click();
+    h.run_steps(2);
+    h.get_by_label("Show grid dots").click();
+    h.run_steps(2);
+    shot(&mut h, "settings-drawing.png");
+    let ed = &h.state().editor;
+    assert_eq!((ed.style.sketch, ed.style.font), (0, Font::Sans));
+    assert!(!h.state().prefs.grid && ed.doc == before);
+    // Alat yang lagi dipakai nggak kereset gara-gara ganti tema.
+    h.state_mut().editor.style.sketch = 2;
+    h.get_by_label("Appearance").click();
+    h.run_steps(2);
+    h.get_by_label("Forest").click();
+    h.run_steps(2);
+    assert_eq!(h.state().editor.style.sketch, 2);
+    h.get_by_label("Close").click();
+    h.run_steps(2);
+    assert!(h.state().dialog.is_none());
+}
+
+/// "Ikut sistem" mengikuti sistem, dan berhenti begitu orangnya memilih sendiri.
+#[test]
+fn system_mode_follows_the_system() {
+    let mut h = harness(Doc::default());
+    let ctx = h.ctx.clone();
+    h.state_mut().set_prefs(&ctx, Prefs { follow_system: true, ..Prefs::default() });
+    for (now, dark) in [(egui::Theme::Dark, true), (egui::Theme::Light, false), (egui::Theme::Dark, true)] {
+        h.input_mut().system_theme = Some(now);
+        h.run_steps(3);
+        assert_eq!(h.state().prefs.dark, dark);
+    }
+    h.state_mut().queue.push(Command::DarkMode);
+    h.run_steps(3);
+    assert!(!h.state().prefs.dark && !h.state().prefs.follow_system);
+}
+
+/// Pengaturan dari versi sebelumnya tetap kebaca, dan yang belum ada diisi bawaannya.
+#[test]
+fn older_preferences_still_load() {
+    let old = r#"{"dark":true,"lang":"Indonesian","shapes_open":true,"snap":false}"#;
+    let p: Prefs = serde_json::from_str(old).unwrap();
+    assert!(p.dark && p.left && !p.snap && !p.follow_system && p.grid);
+    assert_eq!((p.skin, p.sketch), (Skin::Blue, 1));
+}
+
+#[test]
+fn themes_gallery() {
+    for skin in Skin::ALL {
+        for dark in [false, true] {
+            let mut h = harness(demo());
+            let ctx = h.ctx.clone();
+            h.state_mut().set_prefs(&ctx, Prefs { skin, dark, ..Prefs::default() });
+            h.state_mut().editor.fit(false);
+            h.state_mut().editor.selection = vec![2];
+            h.run_steps(3);
+            shot(&mut h, &format!("theme-{skin:?}-{}.png", if dark { "dark" } else { "light" }));
+        }
+    }
 }

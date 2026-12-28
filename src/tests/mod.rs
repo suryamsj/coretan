@@ -15,10 +15,11 @@ mod screenshots;
 mod stacks;
 mod tables;
 
-pub use crate::app::{App, Pending};
+pub use crate::app::{App, Pending, Prefs};
 pub use crate::domain::*;
 pub use crate::editor::Tool;
 pub use crate::platform::recovery::Recovery;
+pub use crate::ui::theme::{Skin, theme};
 pub use egui::{Event, Key, Modifiers, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 pub use egui_kittest::kittest::Queryable;

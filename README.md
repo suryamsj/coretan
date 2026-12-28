@@ -12,7 +12,9 @@ App diagram desktop, 100% Rust (egui): gaya coretan Excalidraw, konektor dan sha
 - Bikin diagram dari keyboard: pilih shape, Tab buat nambah shape yang tersambung, Shift+Tab buat
   nambah di sebelahnya, ⌘+panah buat milih arahnya. Habis itu langsung ketik.
 - Tabel ERD: kolom ditambah satu-satu di panel kanan, dan garis relasi bisa nempel ke kolomnya.
-- Tampilan rapi atau coretan, tema terang atau gelap.
+- Tampilan rapi atau coretan.
+- Enam tema, masing-masing terang dan gelap, atau ikut sistem. Diatur di halaman Settings (⌘,), bareng
+  bahasa, gaya awal gambar baru, dan grid.
 - Menu native di macOS dan Windows. Di Linux menunya ada di dalam jendela.
 - Kanvas selebar jendela, panelnya mengambang. Laci semua bentuk dibuka pakai ⌘B; panel gaya muncul
   sendiri kalau ada yang dipilih, dan bisa dimatiin pakai ⌘⇧B. Dua-duanya bisa dilebarin dengan narik

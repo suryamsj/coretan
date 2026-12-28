@@ -4,7 +4,6 @@ use crate::domain::{Id, Page, reveal};
 use crate::lang::tr;
 use crate::render::paint::paint;
 use crate::render::{Scene, View};
-use crate::ui::theme::theme;
 use egui::{Align2, Color32, Context, CursorIcon, FontId, Key, Pos2, Sense, Ui, ViewportCommand};
 use std::collections::HashMap;
 
@@ -160,6 +159,7 @@ impl App {
 
     pub fn present(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        let t = self.theme();
         let Some(show) = &mut self.show else { return };
         let area = ui.max_rect();
         let click = ui.interact(area, ui.scope_id().with("show"), Sense::click());
@@ -182,8 +182,6 @@ impl App {
             self.textures.ensure(&ctx, key, &self.editor.doc.images);
         }
 
-        let dark = self.prefs.dark;
-        let t = theme(dark);
         ui.painter().rect_filled(area, 0.0, t.paper);
         let ids: Vec<Id> = page.elements.iter().map(|e| e.id).collect();
         if let Some(b) = show.scene.bounds(&ids) {
@@ -202,7 +200,7 @@ impl App {
                     i if i == show.shown => &soft,
                     _ => ui.painter(),
                 };
-                paint(painter, c, view, dark, t.paper, false, &self.textures);
+                paint(painter, c, view, t.dark, t.paper, false, &self.textures);
             }
             if fresh < 1.0 {
                 ctx.request_repaint();

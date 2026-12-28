@@ -9,13 +9,15 @@ mod input;
 mod panels;
 mod present;
 mod preview;
+mod settings;
 mod text_box;
 
 pub use dialogs::Dialog;
 pub use files::{Pending, Session};
+pub use settings::Tab;
 
 use crate::command::Command;
-use crate::domain::Doc;
+use crate::domain::{Doc, Font};
 use crate::editor::Editor;
 use crate::formats::export::Exporter;
 use crate::lang::{self, Lang};
@@ -23,7 +25,7 @@ use crate::platform::library::Library;
 use crate::platform::menu::NativeMenu;
 use crate::render::Textures;
 use crate::render::fonts::Fonts;
-use crate::ui::theme::{apply_theme, theme};
+use crate::ui::theme::{Skin, Theme, apply_theme, theme};
 use canvas::{Canvas, Look};
 use eframe::{Frame, Storage};
 use egui::{Context, RawInput, Ui};
@@ -55,10 +57,13 @@ pub struct App {
 }
 
 /// Pilihan tampilan yang diingat antar sesi.
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
     pub dark: bool,
+    /// Terang-gelapnya ikut sistem; `dark` mencatat keadaan terakhirnya.
+    pub follow_system: bool,
+    pub skin: Skin,
     pub lang: Lang,
     /// Laci bentuk. Namanya di file beda dari versi lama, supaya semua mulai dari tampilan ringkas.
     #[serde(rename = "shapes_open")]
@@ -68,18 +73,28 @@ pub struct Prefs {
     pub left_width: f32,
     pub right_width: f32,
     pub snap: bool,
+    /// Titik-titik di kanvas.
+    pub grid: bool,
+    /// Gaya awal untuk gambar baru.
+    pub sketch: u8,
+    pub font: Font,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
         Self {
             dark: false,
+            follow_system: false,
+            skin: Skin::Blue,
             lang: Lang::English,
             left: false,
             right: true,
             left_width: 218.0,
             right_width: 276.0,
             snap: true,
+            grid: true,
+            sketch: 1,
+            font: Font::Hand,
         }
     }
 }
@@ -93,7 +108,7 @@ impl App {
         // Cmd +/- dipakai untuk zoom kanvas, bukan ukuran antarmuka.
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let prefs = Prefs::default();
-        apply_theme(ctx, prefs.dark);
+        apply_theme(ctx, &theme(prefs.skin, prefs.dark), prefs.follow_system);
         Self {
             editor: Editor::new(doc),
             canvas: Canvas::default(),
@@ -115,16 +130,41 @@ impl App {
 
     pub fn load_prefs(&mut self, ctx: &Context, storage: Option<&dyn Storage>) {
         if let Some(p) = storage.and_then(|s| eframe::get_value(s, PREFS_KEY)) {
-            self.prefs = p;
-            self.editor.snap = self.prefs.snap;
-            self.set_dark(ctx, self.prefs.dark);
-            self.set_lang(self.prefs.lang);
+            self.set_prefs(ctx, p);
         }
     }
 
+    /// Pakai semua pilihan di `p` sekarang juga.
+    pub fn set_prefs(&mut self, ctx: &Context, p: Prefs) {
+        self.prefs = p;
+        self.editor.snap = p.snap;
+        self.editor.style.sketch = p.sketch;
+        self.editor.style.font = p.font;
+        self.restyle(ctx);
+        self.set_lang(p.lang);
+    }
+
+    pub fn theme(&self) -> Theme {
+        theme(self.prefs.skin, self.prefs.dark)
+    }
+
+    fn restyle(&self, ctx: &Context) {
+        apply_theme(ctx, &self.theme(), self.prefs.follow_system);
+    }
+
+    /// Pilihan sendiri, jadi berhenti ikut sistem.
     pub fn set_dark(&mut self, ctx: &Context, dark: bool) {
         self.prefs.dark = dark;
-        apply_theme(ctx, dark);
+        self.prefs.follow_system = false;
+        self.restyle(ctx);
+    }
+
+    fn follow_system(&mut self, ctx: &Context) {
+        let dark = ctx.theme() == egui::Theme::Dark;
+        if self.prefs.follow_system && dark != self.prefs.dark {
+            self.prefs.dark = dark;
+            self.restyle(ctx);
+        }
     }
 
     pub fn set_lang(&mut self, lang: Lang) {
@@ -144,7 +184,7 @@ impl App {
         self.editor.canvas = ui.available_rect_before_wrap();
         self.editor.viewport = self.clear_area(self.editor.canvas);
         self.keyboard(ui.ctx());
-        let look = Look { dark: self.prefs.dark, textures: &mut self.textures };
+        let look = Look { theme: self.theme(), grid: self.prefs.grid, textures: &mut self.textures };
         self.canvas.show(ui, &mut self.editor, look);
     }
 
@@ -171,13 +211,14 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
         let ctx = ui.ctx().clone();
+        self.follow_system(&ctx);
         self.guard_close(&ctx);
         self.accept_dropped_files(&ctx);
         for c in std::mem::take(&mut self.queue) {
             self.run(&ctx, c);
         }
 
-        let t = theme(self.prefs.dark);
+        let t = self.theme();
         if self.show.is_some() {
             egui::CentralPanel::no_frame().show(ui, |ui| self.present(ui));
         } else {

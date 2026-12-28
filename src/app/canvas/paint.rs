@@ -6,7 +6,7 @@ use crate::domain::Kind;
 use crate::editor::{Editor, GRID, SIDES, Tool};
 use crate::lang::tr;
 use crate::render::paint::paint as paint_element;
-use crate::ui::theme::{Theme, theme};
+use crate::ui::theme::Theme;
 use egui::{Align2, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 fn near(hover: Option<Pos2>, q: Pos2) -> bool {
@@ -69,10 +69,12 @@ fn empty_hint(p: &Painter, r: Rect, t: &Theme) {
 
 impl Canvas {
     pub fn paint(&self, ed: &Editor, ui: &Ui, hover: Option<Pos2>, look: &Look) {
-        let t = &theme(look.dark);
+        let t = &look.theme;
         let p = &ui.painter_at(ed.canvas);
         p.rect_filled(ed.canvas, 0.0, t.paper);
-        paint_grid(ed, p, t);
+        if look.grid {
+            paint_grid(ed, p, t);
+        }
         self.paint_elements(ed, p, look);
         self.paint_selection(ed, p, t);
         self.paint_handles(ed, p, t, hover);
@@ -101,12 +103,19 @@ impl Canvas {
 
     fn paint_elements(&self, ed: &Editor, p: &Painter, look: &Look) {
         let v = ed.view();
-        let paper = theme(look.dark).paper;
         let editing = ed.editing.as_ref().map(|e| e.id);
         for e in ed.elems() {
             let Some(c) = ed.scene.get(e.id) else { continue };
             if v.rect(c.bounds).expand(20.0 * v.zoom.max(1.0)).intersects(ed.canvas) {
-                paint_element(p, c, v, look.dark, paper, editing == Some(e.id), look.textures);
+                paint_element(
+                    p,
+                    c,
+                    v,
+                    look.theme.dark,
+                    look.theme.paper,
+                    editing == Some(e.id),
+                    look.textures,
+                );
             }
         }
     }

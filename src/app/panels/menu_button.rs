@@ -18,6 +18,8 @@ impl App {
                     }
                     if *title == "File" {
                         ui.separator();
+                        self.menu_entry(ui, Item::Do(Command::Settings));
+                        ui.separator();
                         self.menu_entry(ui, Item::Do(Command::Quit));
                     }
                 });

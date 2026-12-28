@@ -8,7 +8,7 @@ fn screenshots_light_and_dark() {
     h.state_mut().editor.selection = vec![2];
     h.run_steps(2);
     shot(&mut h, "light.png");
-    h.get_by_label("Dark mode").click();
+    h.state_mut().queue.push(crate::command::Command::DarkMode);
     h.run_steps(3);
     h.state_mut().editor.selection = vec![12];
     h.run_steps(2);

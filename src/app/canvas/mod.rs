@@ -10,6 +10,7 @@ mod press;
 use crate::domain::ShapeKind;
 use crate::editor::{Editor, Tool};
 use crate::render::Textures;
+use crate::ui::theme::Theme;
 use egui::{Key, Modifiers, Pos2, Rect, Sense, Ui, Vec2};
 use gestures::Drag;
 
@@ -23,7 +24,9 @@ pub struct Canvas {
 
 /// Yang dibutuhkan untuk melukis di luar isi dokumen.
 pub struct Look<'a> {
-    pub dark: bool,
+    pub theme: Theme,
+    /// Titik-titik di latar.
+    pub grid: bool,
     pub textures: &'a mut Textures,
 }
 
@@ -105,7 +108,7 @@ impl Canvas {
             look.textures.ensure(&ctx, key, &ed.doc.images);
         }
         self.paint(ed, ui, hover, &look);
-        label_editor::show(ed, ui, look.dark);
+        label_editor::show(ed, ui, look.theme.dark);
 
         if self.is_idle() && ed.editing.is_none() && !input.down && !ctx.egui_wants_keyboard_input() {
             ed.commit();
