@@ -1,4 +1,5 @@
 //! Tes lewat aplikasi utuh tanpa jendela, plus alat bantunya.
+mod agents;
 mod architecture;
 mod canvas;
 mod compare;

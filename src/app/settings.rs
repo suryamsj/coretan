@@ -15,16 +15,18 @@ pub enum Tab {
     Appearance,
     Drawing,
     Language,
+    Agents,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::Appearance, Tab::Drawing, Tab::Language];
+    pub const ALL: [Tab; 4] = [Tab::Appearance, Tab::Drawing, Tab::Language, Tab::Agents];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Appearance => tr("Appearance"),
             Tab::Drawing => tr("Drawing"),
             Tab::Language => tr("Language"),
+            Tab::Agents => tr("AI agents"),
         }
     }
 }
@@ -44,6 +46,9 @@ impl App {
         self.prefs.snap = self.editor.snap;
         let old = self.prefs;
         let mut new = old;
+        let status = self.agents_can_enter().then(|| self.agent_status());
+        let status = status.or(self.agents.problem.is_some().then(|| self.agent_status()));
+        let mut copied = false;
         let screen = ctx.content_rect().size();
         let size = vec2(640f32.min(screen.x - 80.0), 400f32.min(screen.y - 80.0));
         let r = modal(ctx, "settings", |ui| {
@@ -61,11 +66,15 @@ impl App {
                         Tab::Appearance => appearance(ui, &mut new, t),
                         Tab::Drawing => drawing(ui, &mut new, t),
                         Tab::Language => language(ui, &mut new, t),
+                        Tab::Agents => copied = agents(ui, &mut new, status.as_deref(), t),
                     }
                 });
             });
             close
         });
+        if copied {
+            self.notify(tr("Copied"));
+        }
         if new != old {
             self.change_prefs(ctx, new);
         }
@@ -212,4 +221,50 @@ fn language(ui: &mut Ui, p: &mut Prefs, t: &Theme) {
     if let Some(v) = text_choices(ui, &all, Some(p.lang), t) {
         p.lang = v;
     }
+}
+
+/// Return true kalau ada yang disalin.
+fn agents(ui: &mut Ui, p: &mut Prefs, status: Option<&str>, t: &Theme) -> bool {
+    ui.add_space(8.0);
+    ui.add(Checkbox::new(&mut p.agents, tr("Let AI agents work in Coretan")));
+    note(
+        ui,
+        tr(
+            "An agent such as Claude can then read, draw, and change the diagram you have open. You see it happen, and Undo takes it back. Only apps on this computer can connect, but the agent may send what it reads to its AI provider.",
+        ),
+        t,
+    );
+    if !p.agents {
+        return false;
+    }
+    if let Some(s) = status {
+        note(ui, s, t);
+    }
+    let program = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or("coretan".into());
+    let config =
+        serde_json::json!({ "mcpServers": { "coretan": { "command": program, "args": ["--mcp"] } } });
+    let config = serde_json::to_string_pretty(&config).unwrap_or_default();
+    let command = format!("claude mcp add --scope user coretan -- \"{program}\" --mcp");
+    heading(ui, "Claude Code", t);
+    note(ui, tr("Run this once in a terminal."), t);
+    let first = snippet(ui, &command, "Copy the command", t);
+    heading(ui, "Other apps", t);
+    note(ui, tr("Add this to the app's MCP settings, then restart the app."), t);
+    let second = snippet(ui, &config, "Copy the settings", t);
+    first || second
+}
+
+fn snippet(ui: &mut Ui, text: &str, copy: &str, t: &Theme) -> bool {
+    ui.add_space(4.0);
+    egui::Frame::new().fill(t.raised).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        ui.set_width(ui.available_width() - 14.0);
+        ui.add(egui::Label::new(RichText::new(text).monospace().size(12.0)).wrap().selectable(true));
+    });
+    ui.add_space(4.0);
+    let clicked = ui.button(tr(copy)).clicked();
+    if clicked {
+        ui.ctx().copy_text(text.to_owned());
+    }
+    ui.add_space(6.0);
+    clicked
 }

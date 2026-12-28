@@ -398,7 +398,7 @@ impl App {
         }
     }
 
-    fn write_recovery(&mut self) {
+    pub fn write_recovery(&mut self) {
         let Some(r) = &self.session.recovery else { return };
         if self.editor.is_dirty() && !self.session.allow_close {
             r.write(self.session.path.as_deref(), self.editor.committed());

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent;
 mod app;
 mod command;
 mod domain;
@@ -42,6 +43,7 @@ fn start(cc: &eframe::CreationContext<'_>, file: Option<String>) -> App {
     if let Some(v) = &app.versions {
         v.sweep();
     }
+    app.agents.dir = eframe::storage_dir(APP_NAME);
     app.restore();
     app.welcome();
     open_files::listen(&cc.egui_ctx);
@@ -57,6 +59,11 @@ fn main() -> eframe::Result {
     {
         let icon = app_icon::render(px.parse().unwrap_or(1024)).expect("ikon valid");
         icon.save_png(out).expect("gagal nulis ikon");
+        return Ok(());
+    }
+    // Dijalankan AI agent, bukan orangnya: nggak ada jendela yang dibuka.
+    if args.first().is_some_and(|a| a == "--mcp") {
+        let _ = agent::run(eframe::storage_dir(APP_NAME).as_deref());
         return Ok(());
     }
     let file = (!args.is_empty()).then(|| args.remove(0));

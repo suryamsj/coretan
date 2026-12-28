@@ -63,7 +63,7 @@ impl App {
     }
 
     /// Riwayat sifatnya usaha terbaik: gagal menulis nggak boleh mengganggu kerja.
-    fn keep(&mut self, doc: &Doc, why: Why) {
+    pub fn keep(&mut self, doc: &Doc, why: Why) {
         let key = self.version_key();
         if let Some(v) = &self.versions {
             let _ = v.keep(&key, doc, why);

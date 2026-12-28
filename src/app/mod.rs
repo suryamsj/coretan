@@ -1,4 +1,5 @@
 //! Merangkai editor, kanvas, panel, file, dan menu jadi satu aplikasi.
+mod agents;
 pub mod canvas;
 mod commands;
 mod compare;
@@ -65,6 +66,7 @@ pub struct App {
     pub saved_design: Option<compare::Saved>,
     /// `None` = tampilkan menu di dalam jendela.
     pub menu: Option<NativeMenu>,
+    pub agents: agents::Agents,
     /// Klik menu native, dijalankan di awal frame berikutnya.
     pub queue: Vec<Command>,
     /// Ada tombol atau isian panel yang punya fokus keyboard di frame sebelumnya.
@@ -98,6 +100,8 @@ pub struct Prefs {
     pub font: Font,
     /// Tur pertama kali sudah ditonton atau dilewati.
     pub toured: bool,
+    /// AI agent di laptop ini boleh masuk.
+    pub agents: bool,
 }
 
 impl Default for Prefs {
@@ -116,6 +120,7 @@ impl Default for Prefs {
             sketch: 1,
             font: Font::Hand,
             toured: false,
+            agents: false,
         }
     }
 }
@@ -145,6 +150,7 @@ impl App {
             sim: None,
             saved_design: None,
             menu: None,
+            agents: agents::Agents::default(),
             queue: vec![],
             panel_focus: false,
             toast: None,
@@ -256,6 +262,10 @@ impl eframe::App for App {
         }
     }
 
+    fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
+        self.serve_agents(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
         let ctx = ui.ctx().clone();
         self.follow_system(&ctx);
@@ -282,6 +292,7 @@ impl eframe::App for App {
         self.keep_versions();
         self.update_title(&ctx);
         self.sync_menu(&ctx);
+        self.agents.ready = true;
     }
 
     fn save(&mut self, storage: &mut dyn Storage) {

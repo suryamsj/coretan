@@ -82,6 +82,12 @@ impl Editor {
         self.commit();
     }
 
+    /// Batalkan perubahan yang belum jadi langkah undo.
+    pub fn put_back(&mut self, doc: Doc, page: usize, selection: Vec<Id>) {
+        (self.doc, self.page, self.selection) = (doc, page, selection);
+        self.keep_in_range();
+    }
+
     /// Halaman, tampilan, dan pilihannya disesuaikan dengan dokumen yang baru saja berganti.
     fn keep_in_range(&mut self) {
         self.views.resize(self.doc.pages.len(), DEFAULT_VIEW);
