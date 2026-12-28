@@ -14,8 +14,6 @@ pub enum Icon {
     Eraser,
     Shape(ShapeKind),
     Lock,
-    Sun,
-    Moon,
     RightSidebar,
     /// Dua penggeser.
     Settings,
@@ -156,17 +154,6 @@ pub fn paint(p: &Painter, icon: Icon, r: Rect, color: Color32) {
         Icon::Lock => {
             pen.frame(0.15, 0.45, 0.7, 0.48);
             pen.arc((0.5, 0.45), 0.24, 0.5, 0.5);
-        }
-        Icon::Sun => {
-            pen.arc((0.5, 0.5), 0.2, 0.0, 1.0);
-            for i in 0..8 {
-                let d = Vec2::angled(i as f32 / 8.0 * TAU);
-                pen.line(&[(0.5 + d.x * 0.33, 0.5 + d.y * 0.33), (0.5 + d.x * 0.47, 0.5 + d.y * 0.47)]);
-            }
-        }
-        Icon::Moon => {
-            pen.arc((0.48, 0.52), 0.4, 0.0, 0.75);
-            pen.arc((0.68, 0.32), 0.28, 0.69, -0.63);
         }
         Icon::RightSidebar => {
             pen.frame(0.05, 0.14, 0.9, 0.72);

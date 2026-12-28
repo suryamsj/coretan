@@ -156,7 +156,7 @@ fn smallest_window_still_fits() {
     h.state_mut().editor.selection = vec![2];
     h.run_steps(4);
     let screen = Rect::from_min_size(Pos2::ZERO, vec2(760.0, 480.0));
-    for label in ["Select", "Keep tool after drawing", "Dark mode", "Add page", "Fit page"] {
+    for label in ["Select", "Keep tool after drawing", "Settings...", "Add page", "Fit page"] {
         assert!(screen.contains_rect(h.get_by_label(label).rect()), "{label}");
     }
     shot(&mut h, "small.png");
@@ -244,7 +244,7 @@ fn system_mode_follows_the_system() {
         h.run_steps(3);
         assert_eq!(h.state().prefs.dark, dark);
     }
-    h.get_by_label("Dark mode").click();
+    h.state_mut().queue.push(Command::DarkMode);
     h.run_steps(3);
     assert!(!h.state().prefs.dark && !h.state().prefs.follow_system);
 }
