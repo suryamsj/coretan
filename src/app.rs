@@ -2,6 +2,7 @@
 use crate::export::{self, Exporter};
 use crate::fonts::Fonts;
 use crate::geom;
+use crate::import;
 use crate::images::{self, Images, Textures};
 use crate::model::*;
 use crate::scene::{self, Scene, View};
@@ -98,6 +99,8 @@ pub struct App {
     fit_next: bool,
     pub dirty: bool,
     pub path: Option<PathBuf>,
+    /// Nama awal untuk hasil import yang belum disimpan.
+    suggested: Option<String>,
     pub dark: bool,
     pub snap: bool,
     next_id: Id,
@@ -170,6 +173,7 @@ impl App {
             fit_next: false,
             dirty: false,
             path: None,
+            suggested: None,
             dark,
             snap: true,
             next_id: doc.max_id(),
@@ -628,6 +632,7 @@ impl App {
             self.saved = Doc { coretan: 0, ..Doc::default() };
         }
         self.path = path;
+        self.suggested = None;
         self.selection.clear();
         self.editing = None;
         self.drag = Drag::None;
@@ -637,9 +642,23 @@ impl App {
     }
 
     pub fn open_path(&mut self, path: &Path) {
-        let res = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| Doc::from_json(&s));
+        let res = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| match import::detect(&s) {
+            Some(r) => r.map(|i| (i.doc, Some(i.skipped))),
+            None => Doc::from_json(&s).map(|d| (d, None)),
+        });
         match res {
-            Ok(doc) => self.load(doc, Some(path.to_owned()), true),
+            Ok((doc, None)) => self.load(doc, Some(path.to_owned()), true),
+            Ok((doc, Some(skipped))) => {
+                // Hasil import jadi dokumen baru, file aslinya nggak pernah ditimpa.
+                self.load(doc, None, false);
+                self.suggested = path.file_stem().map(|s| s.to_string_lossy().trim_end_matches(".drawio").to_owned());
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                self.notify(match skipped {
+                    0 => format!("Imported {name}"),
+                    1 => format!("Imported {name}. 1 item could not be converted."),
+                    n => format!("Imported {name}. {n} items could not be converted."),
+                });
+            }
             Err(e) => self.notify(format!("Could not open {}: {e}", path.display())),
         }
     }
@@ -710,6 +729,7 @@ impl App {
         self.path
             .as_ref()
             .and_then(|p| Some(p.file_stem()?.to_string_lossy().into_owned()))
+            .or_else(|| self.suggested.clone())
             .unwrap_or("Untitled".into())
     }
 
@@ -733,7 +753,8 @@ impl App {
             Pending::New => self.load(Doc::default(), None, true),
             Pending::Open(Some(p)) => self.open_path(&p),
             Pending::Open(None) => {
-                if let Some(p) = rfd::FileDialog::new().add_filter("Coretan", &["coretan"]).pick_file() {
+                let all: Vec<&str> = std::iter::once("coretan").chain(import::EXTENSIONS.iter().copied()).collect();
+                if let Some(p) = rfd::FileDialog::new().add_filter("Diagrams", &all).pick_file() {
                     self.open_path(&p);
                 }
             }
@@ -1890,7 +1911,10 @@ impl eframe::App for App {
         }
         let is_image = |p: &PathBuf| {
             let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-            images::EXTENSIONS.contains(&ext.as_str())
+            // SVG export draw.io masih menyimpan diagramnya: buka itu, bukan gambarnya.
+            let diagram = ext == "svg"
+                && std::fs::read_to_string(p).is_ok_and(|s| s.contains("mxfile") && import::drawio(&s).is_ok());
+            images::EXTENSIONS.contains(&ext.as_str()) && !diagram
         };
         let (pics, docs): (Vec<_>, Vec<_>) = dropped.into_iter().partition(is_image);
         if !pics.is_empty() {

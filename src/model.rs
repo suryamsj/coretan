@@ -130,7 +130,7 @@ pub enum Kind {
 /// Ke rentang -180..180 derajat, dan nol yang beneran nol.
 pub fn norm_angle(a: f32) -> f32 {
     use std::f32::consts::{PI, TAU};
-    let a = (a + PI).rem_euclid(TAU) - PI;
+    let a = if a.abs() <= PI { a } else { (a + PI).rem_euclid(TAU) - PI };
     if a.abs() < 1e-4 { 0.0 } else { a }
 }
 
