@@ -328,6 +328,10 @@ impl App {
                         let b = IconButton::new(icon, c.label()).size(vec2(28.0, 26.0));
                         act = b.show(ui, t).clicked().then_some(c).or(act);
                     }
+                    let locked = sel.iter().all(|e| e.locked);
+                    let b = IconButton::new(Icon::Lock, Command::Locked.label()).on(locked);
+                    let b = b.size(vec2(28.0, 26.0)).show(ui, t);
+                    act = b.clicked().then_some(Command::Locked).or(act);
                 });
             }
         });
@@ -373,6 +377,9 @@ impl App {
             self.logo_row(ui, e, t);
         }
         form.connector(ui);
+        if !sel.is_empty() {
+            self.link_row(ui, &sel[0], t);
+        }
         if sel.len() > 1 {
             self.arrange_many(ui, &sel, t);
         } else if sel.iter().any(|e| stackable(e) && e.stack.is_none()) {
@@ -421,6 +428,43 @@ impl App {
         });
         if let Some(r) = picked {
             self.editor.set_relation(r);
+        }
+    }
+
+    /// Tautan ke halaman lain atau alamat web.
+    fn link_row(&mut self, ui: &mut Ui, e: &Element, t: &Theme) {
+        let mut new = e.link.clone();
+        let pages = &self.editor.doc.pages;
+        row(ui, "Link", t, |ui| {
+            let now = match &e.link {
+                None => tr("No link").to_owned(),
+                Some(Goto::Web(_)) => tr("Web address").to_owned(),
+                Some(Goto::Page(n)) => pages.get(*n).map_or(String::new(), |p| p.name.clone()),
+            };
+            let combo = ComboBox::from_id_salt("link").width(ui.available_width()).selected_text(now);
+            let r = combo.show_ui(ui, |ui| {
+                ui.selectable_value(&mut new, None, tr("No link"));
+                let web = matches!(e.link, Some(Goto::Web(_)));
+                if ui.selectable_label(web, tr("Web address")).clicked() && !web {
+                    new = Some(Goto::Web(String::new()));
+                }
+                for (i, p) in pages.iter().enumerate().filter(|p| p.0 != self.editor.page) {
+                    ui.push_id(i, |ui| ui.selectable_value(&mut new, Some(Goto::Page(i)), &p.name));
+                }
+            });
+            name(ui, r.response.id, "Link");
+            if let Some(Goto::Web(url)) = &mut new {
+                ui.add_space(2.0);
+                let edit = TextEdit::singleline(url).hint_text("https://...");
+                let r = ui.add(edit.desired_width(f32::INFINITY));
+                name(ui, r.id, "Web address");
+                if !url.is_empty() && web_address(url).is_none() {
+                    ui.label(RichText::new(tr("This address can't be opened")).size(12.0).color(t.muted));
+                }
+            }
+        });
+        if new != e.link {
+            self.editor.set_link(new);
         }
     }
 

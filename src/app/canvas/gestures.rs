@@ -87,7 +87,7 @@ pub struct Move {
 impl Move {
     pub fn new(ed: &Editor, start: Pos2, clicked: Id) -> Self {
         // Konektor yang dua-duanya nempel ke shape yang digeser ikut geser titik beloknya.
-        let sel = &ed.page_ref().with_contents(&ed.selection);
+        let sel = &ed.page_ref().with_contents(&ed.movable());
         let follows =
             |c: &Connector| [c.a, c.b].iter().all(|end| end.bind.is_some_and(|b| sel.contains(&b.id)));
         let moving = |e: &&Element| sel.contains(&e.id) || e.connector().is_some_and(follows);
@@ -238,8 +238,11 @@ impl Canvas {
             Drag::Marquee { start, base } => {
                 let area = Rect::from_two_pos(*start, p);
                 let inside = |e: &&Element| ed.scene.get(e.id).is_some_and(|c| area.contains_rect(c.bounds));
-                let ids: Vec<Id> =
-                    base.iter().copied().chain(ed.elems().iter().filter(inside).map(|e| e.id)).collect();
+                let ids: Vec<Id> = base
+                    .iter()
+                    .copied()
+                    .chain(ed.elems().iter().filter(|e| !e.locked).filter(inside).map(|e| e.id))
+                    .collect();
                 ed.selection = ed.with_groups(&ids);
             }
             Drag::End { id, first, .. } => {
@@ -370,7 +373,9 @@ impl Canvas {
             }
             // Bagian dalam swimlane tembus untuk ditarik, tapi diklik biasa tetap memilihnya.
             Drag::Marquee { start, .. } if ed.view().to_screen(start).distance(screen) < 4.0 && !m.shift => {
-                ed.selection = ed.with_groups(&ed.pool_at(start).into_iter().collect::<Vec<_>>());
+                // Yang terkunci juga cuma kepilih lewat klik, supaya bisa dibuka lagi.
+                let under = ed.pool_at(start).or_else(|| ed.locked_at(start));
+                ed.selection = ed.with_groups(&under.into_iter().collect::<Vec<_>>());
             }
             Drag::Quick { from, side, start } if start.distance(screen) <= 5.0 => ed.quick_clone(from, side),
             _ => {}

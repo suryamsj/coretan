@@ -33,6 +33,8 @@ pub enum Command {
     Find,
     Group,
     Ungroup,
+    Locked,
+    UnlockAll,
     ToFront,
     Forward,
     Backward,
@@ -132,6 +134,9 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Do(Group),
             Do(Ungroup),
             Line,
+            Toggle(Locked),
+            Do(UnlockAll),
+            Line,
             Do(AutoLayout),
             Do(RemoveAutoLayout),
             Line,
@@ -222,6 +227,8 @@ impl Command {
             ZoomReset => "Actual size",
             FitPage => "Fit page",
             FitSelection => "Fit selection",
+            Locked => "Lock in place",
+            UnlockAll => "Unlock everything on this page",
             Snap => "Snap to grid",
             LeftSidebar => "Shapes sidebar",
             RightSidebar => "Style sidebar",
@@ -259,6 +266,7 @@ impl Command {
             Find => (false, Key::F),
             Group => (false, Key::G),
             Ungroup => (true, Key::G),
+            Locked => (true, Key::K),
             ToFront => (true, Key::CloseBracket),
             Forward => (false, Key::CloseBracket),
             Backward => (false, Key::OpenBracket),
@@ -278,8 +286,8 @@ impl Command {
             LeftSidebar => (false, Key::B),
             RightSidebar => (true, Key::B),
             RemoveAutoLayout | InsertImage | SaveTemplate | ExportPng | ExportPngTransparent | ExportSvg
-            | ExportDrawio | ExportExcalidraw | Delete | Snap | DarkMode | PresentSteps | LogosByName
-            | English | Indonesian | Shortcuts => {
+            | ExportDrawio | ExportExcalidraw | Delete | UnlockAll | Snap | DarkMode | PresentSteps
+            | LogosByName | English | Indonesian | Shortcuts => {
                 return None;
             }
         };

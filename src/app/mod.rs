@@ -20,7 +20,7 @@ pub use panels::palette::Drawer;
 pub use settings::Tab;
 
 use crate::command::Command;
-use crate::domain::{Doc, Font};
+use crate::domain::{Doc, Font, Goto, web_address};
 use crate::editor::Editor;
 use crate::formats::export::Exporter;
 use crate::lang::{self, Lang};
@@ -31,7 +31,7 @@ use crate::render::fonts::Fonts;
 use crate::ui::theme::{Skin, Theme, apply_theme, theme};
 use canvas::{Canvas, Look};
 use eframe::{Frame, Storage};
-use egui::{Context, RawInput, Ui};
+use egui::{Context, OpenUrl, RawInput, Ui};
 use panels::Panels;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
@@ -186,12 +186,23 @@ impl App {
         self.toast = Some((s.into(), Instant::now()));
     }
 
+    fn follow(&mut self, ctx: &Context, link: &Goto) {
+        match link {
+            Goto::Web(url) => open_web(ctx, url),
+            Goto::Page(n) if *n < self.editor.doc.pages.len() => self.editor.go_to_page(*n),
+            Goto::Page(_) => {}
+        }
+    }
+
     fn show_canvas(&mut self, ui: &mut Ui) {
         self.editor.canvas = ui.available_rect_before_wrap();
         self.editor.viewport = self.clear_area(self.editor.canvas);
         self.keyboard(ui.ctx());
         let look = Look { theme: self.theme(), grid: self.prefs.grid, textures: &mut self.textures };
         self.canvas.show(ui, &mut self.editor, look);
+        if let Some(link) = self.canvas.opened.take() {
+            self.follow(ui.ctx(), &link);
+        }
         self.show_simulation(ui, &self.theme());
     }
 
@@ -199,6 +210,12 @@ impl App {
         if let Some(menu) = &self.menu {
             menu.sync(|c| self.status(ctx, c));
         }
+    }
+}
+
+fn open_web(ctx: &Context, url: &str) {
+    if let Some(url) = web_address(url) {
+        ctx.open_url(OpenUrl::new_tab(url));
     }
 }
 

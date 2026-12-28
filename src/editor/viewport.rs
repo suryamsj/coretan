@@ -94,10 +94,20 @@ impl Editor {
         here.min_by(|a, b| a.1.area().total_cmp(&b.1.area())).map(|x| x.0)
     }
 
+    /// Yang terkunci tembus, supaya latar nggak ikut keambil.
     pub fn hit(&self, p: Pos2) -> Option<Id> {
+        self.hit_among(p, false)
+    }
+
+    /// Yang terkunci di titik `p`.
+    pub fn locked_at(&self, p: Pos2) -> Option<Id> {
+        self.hit_among(p, true)
+    }
+
+    fn hit_among(&self, p: Pos2, locked: bool) -> Option<Id> {
         let tol = 7.0 / self.view().zoom;
         let mut fallback: Option<(f32, Id)> = None;
-        for e in self.elems().iter().rev() {
+        for e in self.elems().iter().rev().filter(|e| e.locked == locked) {
             let Some(c) = self.scene.get(e.id) else { continue };
             if !c.bounds.expand(tol + e.style.width).contains(p) {
                 continue;

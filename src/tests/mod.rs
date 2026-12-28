@@ -12,6 +12,7 @@ mod interface;
 mod lanes;
 mod language;
 mod layout;
+mod lock_link;
 mod present;
 mod routing;
 mod save_as;

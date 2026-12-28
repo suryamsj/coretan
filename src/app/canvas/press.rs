@@ -1,7 +1,7 @@
 //! Awal gestur: menentukan apa yang terjadi saat tombol mouse ditekan.
 use super::Canvas;
 use super::gestures::{Drag, Move, Resize, Rotate};
-use super::handles::GRAB;
+use super::handles::{GRAB, linked_at};
 use crate::domain::*;
 use crate::editor::{Editor, Tool};
 use egui::{Modifiers, Pos2, Rect, Vec2, vec2};
@@ -11,8 +11,11 @@ const POINT_GRAB: f32 = 9.0;
 
 impl Canvas {
     pub fn double_click(&mut self, ed: &mut Editor, screen: Pos2) {
+        if linked_at(ed, screen).is_some() {
+            return;
+        }
         let p = ed.view().to_world(screen);
-        let via = ed.single().and_then(|e| {
+        let via = ed.single().filter(|e| !e.locked).and_then(|e| {
             let hit = |h: &(usize, Pos2, bool)| h.2 && ed.view().to_screen(h.1).distance(screen) < POINT_GRAB;
             Some((e.id, ed.via_handles(e).into_iter().find(hit)?.0))
         });
@@ -65,6 +68,10 @@ impl Canvas {
     }
 
     fn press_select(&mut self, ed: &mut Editor, screen: Pos2, p: Pos2, m: Modifiers) {
+        self.opened = linked_at(ed, screen);
+        if self.opened.is_some() {
+            return;
+        }
         let grabbed = connector_handle(ed, screen)
             .or_else(|| self.shape_handle(ed, screen, p))
             .or_else(|| lane_handle(ed, p))
@@ -131,7 +138,7 @@ fn lane_handle(ed: &Editor, p: Pos2) -> Option<Drag> {
 }
 
 pub fn lane_border(ed: &Editor, p: Pos2) -> Option<(Id, usize)> {
-    let e = ed.single().filter(|_| ed.tool == Tool::Select)?;
+    let e = ed.single().filter(|e| ed.tool == Tool::Select && !e.locked)?;
     Some((e.id, e.lane_border(p, 5.0 / ed.view().zoom)?))
 }
 
@@ -144,7 +151,7 @@ fn task_handle(ed: &Editor, p: Pos2) -> Option<Drag> {
 }
 
 pub fn task_at(ed: &Editor, p: Pos2) -> Option<(Id, usize, bool)> {
-    let e = ed.single().filter(|_| ed.tool == Tool::Select)?;
+    let e = ed.single().filter(|e| ed.tool == Tool::Select && !e.locked)?;
     let (ix, edge) = e.task_at(p, 6.0 / ed.view().zoom)?;
     Some((e.id, ix, edge))
 }
@@ -153,7 +160,7 @@ pub fn task_at(ed: &Editor, p: Pos2) -> Option<(Id, usize, bool)> {
 fn connector_handle(ed: &Editor, screen: Pos2) -> Option<Drag> {
     let v = ed.view();
     let near = |q: Pos2| v.to_screen(q).distance(screen) < POINT_GRAB;
-    let e = ed.single().filter(|e| e.connector().is_some())?;
+    let e = ed.single().filter(|e| e.connector().is_some() && !e.locked)?;
     let path = &ed.scene.get(e.id)?.path;
     let end = |first| Some(Drag::End { id: e.id, first, fresh: false });
     if near(*path.first()?) {

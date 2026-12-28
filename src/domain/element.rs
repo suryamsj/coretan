@@ -1,4 +1,5 @@
 //! Elemen di kanvas: shape, konektor, dan coretan bebas.
+use super::Goto;
 use super::brand::Brand;
 use super::gantt::Gantt;
 use super::geometry::Geo;
@@ -156,17 +157,10 @@ pub struct Element {
     /// Nggak bisa diklik, digeser, atau dihapus di kanvas sampai dibuka lagi.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
+    /// Yang dibuka kalau lambang tautannya diklik.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Goto>,
     pub kind: Kind,
-}
-
-/// Tujuan sebuah elemen kalau dibuka.
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Goto {
-    Web(String),
-    /// Nomor halaman, mulai dari 0.
-    Page(usize),
 }
 
 /// Acakan garis bawaan untuk sebuah id. JSON aman untuk integer sampai 2^53.

@@ -300,8 +300,12 @@ impl Writer<'_> {
     /// `more` = atribut dan isi selnya setelah gaya.
     fn cell(&mut self, e: &Element, value: &str, style: &str, more: &str) {
         let link = match &e.link {
-            Some(Goto::Web(url)) => attr(url),
-            Some(Goto::Page(n)) => format!("data:page/id,page-{n}"),
+            Some(Goto::Web(url)) => web_address(url).map(|u| attr(&u)),
+            Some(Goto::Page(n)) => Some(format!("data:page/id,page-{n}")),
+            None => None,
+        };
+        let link = match link {
+            Some(l) => l,
             None => {
                 let id = e.id;
                 let _ = writeln!(

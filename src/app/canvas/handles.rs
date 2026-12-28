@@ -2,7 +2,7 @@
 use super::Canvas;
 use crate::domain::*;
 use crate::editor::{Editor, SIDES, Tool};
-use egui::{Pos2, Vec2, emath::Rot2, vec2};
+use egui::{Pos2, Rect, Vec2, emath::Rot2, vec2};
 
 pub const HANDLES: [Vec2; 8] = [
     vec2(-1., -1.),
@@ -17,6 +17,19 @@ pub const HANDLES: [Vec2; 8] = [
 
 /// Jarak klik ke titik sambung dan pegangan putar, dalam piksel layar.
 pub const GRAB: f32 = 10.0;
+
+/// Lambang tautan di luar sudut kanan bawah, dalam piksel layar.
+pub fn link_badge(ed: &Editor, e: &Element) -> Option<Rect> {
+    e.link.as_ref().filter(|l| l.usable(ed.doc.pages.len()))?;
+    let corner = ed.view().rect(ed.box_of(e)).right_bottom();
+    Some(Rect::from_min_size(corner + vec2(7.0, 5.0), Vec2::splat(20.0)))
+}
+
+/// Tujuan lambang tautan yang ada di bawah kursor.
+pub fn linked_at(ed: &Editor, screen: Pos2) -> Option<Goto> {
+    let hit = |e: &&Element| link_badge(ed, e).is_some_and(|r| r.contains(screen));
+    ed.elems().iter().rev().find(hit)?.link.clone()
+}
 
 impl Canvas {
     pub fn resizable(&self, ed: &Editor) -> bool {

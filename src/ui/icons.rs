@@ -14,6 +14,8 @@ pub enum Icon {
     Eraser,
     Shape(ShapeKind),
     Lock,
+    /// Dua mata rantai.
+    Link,
     RightSidebar,
     /// Dua penggeser.
     Settings,
@@ -159,6 +161,27 @@ pub fn paint(p: &Painter, icon: Icon, r: Rect, color: Color32) {
         Icon::Lock => {
             pen.frame(0.15, 0.45, 0.7, 0.48);
             pen.arc((0.5, 0.45), 0.24, 0.5, 0.5);
+        }
+        Icon::Link => {
+            pen.line(&[
+                (0.44, 0.3),
+                (0.58, 0.16),
+                (0.7, 0.12),
+                (0.84, 0.2),
+                (0.88, 0.34),
+                (0.8, 0.46),
+                (0.66, 0.6),
+            ]);
+            pen.line(&[
+                (0.56, 0.7),
+                (0.42, 0.84),
+                (0.3, 0.88),
+                (0.16, 0.8),
+                (0.12, 0.66),
+                (0.2, 0.54),
+                (0.34, 0.4),
+            ]);
+            pen.line(&[(0.37, 0.63), (0.63, 0.37)]);
         }
         Icon::RightSidebar => {
             pen.frame(0.05, 0.14, 0.9, 0.72);

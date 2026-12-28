@@ -1,7 +1,7 @@
 //! Bentuk kursor mouse.
 use super::Canvas;
 use super::gestures::{Drag, Move};
-use super::handles::GRAB;
+use super::handles::{GRAB, linked_at};
 use super::press::{lane_border, task_at};
 use crate::domain::ShapeKind;
 use crate::editor::{Editor, Tool};
@@ -38,6 +38,8 @@ impl Canvas {
                     .is_some_and(|d| d.iter().any(|x| x.1.distance(p) < GRAB));
                 if ed.editing.as_ref().is_some_and(|e| e.rect.contains(p)) {
                     CursorIcon::Text
+                } else if linked_at(ed, p).is_some() {
+                    CursorIcon::PointingHand
                 } else if self.rotate_handle(ed).is_some_and(|q| q.distance(p) < GRAB) {
                     CursorIcon::Grab
                 } else if let (Some(h), Some((_, angle))) = (self.handle_at(ed, p), ed.frame()) {

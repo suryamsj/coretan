@@ -196,12 +196,20 @@ impl Editor {
         self.selected().map(|e| self.box_of(e)).reduce(|a, b| a.union(b))
     }
 
-    /// Bingkai pegangan: ikut miring kalau yang dipilih cuma satu shape.
+    /// Bingkai pegangan: ikut miring kalau yang dipilih cuma satu shape. Yang terkunci nggak punya.
     pub fn frame(&self) -> Option<(Rect, f32)> {
+        if self.selected().any(|e| e.locked) {
+            return None;
+        }
         match self.single().and_then(Element::geo) {
             Some(g) => Some((g.rect, g.angle)),
             None => Some((self.selection_box()?, 0.0)),
         }
+    }
+
+    /// Pilihan tanpa yang terkunci.
+    pub fn movable(&self) -> Vec<Id> {
+        self.selected().filter(|e| !e.locked).map(|e| e.id).collect()
     }
 
     pub fn rotate_selection(&mut self, by: f32) {
@@ -223,7 +231,7 @@ impl Editor {
     }
 
     pub fn select_all(&mut self) {
-        self.selection = self.elems().iter().map(|e| e.id).collect();
+        self.selection = self.elems().iter().filter(|e| !e.locked).map(|e| e.id).collect();
         self.tool = Tool::Select;
     }
 
@@ -253,7 +261,6 @@ impl Editor {
     }
 
     pub fn delete_selection(&mut self) {
-        let ids = std::mem::take(&mut self.selection);
-        self.delete(&ids);
+        self.delete(&self.movable());
     }
 }

@@ -109,7 +109,7 @@ impl Writer<'_> {
         let st = &e.style;
         let groups: Vec<String> = e.group.iter().map(|g| format!("g{g}")).collect();
         let link = match &e.link {
-            Some(Goto::Web(url)) => json!(url),
+            Some(Goto::Web(url)) => json!(web_address(url)),
             _ => Value::Null,
         };
         json!({

@@ -15,6 +15,20 @@ impl Editor {
         }
     }
 
+    pub fn set_locked(&mut self, on: bool) {
+        let ids = self.page_ref().with_contents(&self.selection);
+        self.elems_mut().iter_mut().filter(|e| ids.contains(&e.id)).for_each(|e| e.locked = on);
+    }
+
+    pub fn unlock_all(&mut self) {
+        self.elems_mut().iter_mut().for_each(|e| e.locked = false);
+    }
+
+    pub fn set_link(&mut self, link: Option<Goto>) {
+        let sel = self.selection.clone();
+        self.elems_mut().iter_mut().filter(|e| sel.contains(&e.id)).for_each(|e| e.link = link.clone());
+    }
+
     /// Urutan muncul di presentasi bertahap untuk yang terpilih.
     pub fn set_step(&mut self, step: Option<u32>) {
         let sel = self.selection.clone();
@@ -54,7 +68,7 @@ impl Editor {
         let page = self.page_ref();
         let held: Vec<Id> = ids.iter().flat_map(|i| page.pool_contents(*i)).map(|c| c.0).collect();
         let mut out: Vec<(Option<Id>, Vec<Id>, Rect)> = vec![];
-        for e in self.elems().iter().filter(|e| ids.contains(&e.id)) {
+        for e in self.elems().iter().filter(|e| ids.contains(&e.id) && !e.locked) {
             if held.contains(&e.id) || page.stack_of(e.id).is_some_and(|s| ids.contains(&s)) {
                 continue;
             }

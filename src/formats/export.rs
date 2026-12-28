@@ -2,7 +2,7 @@
 use super::image_file::data_url;
 use super::pdf;
 use crate::domain::images::Images;
-use crate::domain::{Element, Font, Rgb};
+use crate::domain::{Element, Font, Goto, Rgb, web_address};
 use crate::lang::tr;
 use crate::render::fonts::Fonts;
 use crate::render::scene::{Paint, Prim, Scene};
@@ -119,6 +119,13 @@ impl Exporter {
                 let (a, p) = (c.rot.0.to_degrees(), c.rot.1);
                 format!(" transform=\"rotate({a:.3} {:.2} {:.2})\"", p.x, p.y)
             };
+            let link = match &e.link {
+                Some(Goto::Web(url)) => web_address(url),
+                _ => None,
+            };
+            if let Some(url) = &link {
+                let _ = writeln!(s, "<a href=\"{}\" target=\"_blank\">", esc(url));
+            }
             let _ = writeln!(s, "<g opacity=\"{:.2}\">", e.style.opacity);
             for p in &c.prims {
                 let _ = match p {
@@ -175,7 +182,7 @@ impl Exporter {
                     }
                 };
             }
-            s.push_str("</g>\n");
+            s.push_str(if link.is_some() { "</g>\n</a>\n" } else { "</g>\n" });
         }
         s.push_str("</svg>\n");
         Some((s, r))

@@ -61,6 +61,8 @@ impl Editor {
         let mut new = remap(elems, &mut self.next_id);
         for e in &mut new {
             e.map_points(|p| p + offset);
+            // Salinannya ada untuk dipindah.
+            e.locked = false;
         }
         let inside: Vec<Id> =
             new.iter().filter_map(|e| e.stack.as_ref()).flat_map(|s| s.items.clone()).collect();
