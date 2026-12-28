@@ -1,0 +1,201 @@
+//! Lukis isi kanvas dan semua alat bantunya.
+use super::gestures::Drag;
+use super::handles::{GRAB, HANDLES};
+use super::{Canvas, Look};
+use crate::domain::Kind;
+use crate::editor::{Editor, GRID, SIDES, Tool};
+use crate::render::paint::paint as paint_element;
+use crate::render::text::family;
+use crate::ui::theme::{Theme, theme};
+use egui::{Align2, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+
+fn near(hover: Option<Pos2>, q: Pos2) -> bool {
+    hover.is_some_and(|h| h.distance(q) < GRAB)
+}
+
+fn knob(p: &Painter, t: &Theme, q: Pos2, r: f32, solid: bool) {
+    p.circle(q, r, if solid { t.accent } else { t.paper }, Stroke::new(1.5, t.accent));
+}
+
+fn paint_rotate_handle(p: &Painter, q: Pos2, hot: bool, t: &Theme) {
+    // Panah melingkar.
+    let ink = Stroke::new(1.5, if hot { t.paper } else { t.accent });
+    p.circle(q, 8.0, if hot { t.accent } else { t.paper }, Stroke::new(1.0, t.accent));
+    let arc: Vec<Pos2> = (0..=12).map(|i| q + Vec2::angled(-3.6 + i as f32 / 12.0 * 4.2) * 4.0).collect();
+    let (tip, d) = (arc[12], Vec2::angled(0.6 + 1.3));
+    p.add(Shape::line(arc, ink));
+    p.add(Shape::line(vec![tip - d * 2.8 + d.rot90() * 2.6, tip, tip - d * 2.8 - d.rot90() * 2.6], ink));
+}
+
+/// Grid titik, jaraknya menyesuaikan zoom.
+fn paint_grid(ed: &Editor, p: &Painter, t: &Theme) {
+    let v = ed.view();
+    let mut step = GRID * 2.0 * v.zoom;
+    while step < 14.0 {
+        step *= 2.0;
+    }
+    while step > 56.0 {
+        step /= 2.0;
+    }
+    let start = |lo: f32, pan: f32| lo + (pan - lo).rem_euclid(step);
+    let mut y = start(ed.viewport.min.y, v.pan.y);
+    while y < ed.viewport.max.y {
+        let mut x = start(ed.viewport.min.x, v.pan.x);
+        while x < ed.viewport.max.x {
+            p.rect_filled(Rect::from_center_size(pos2(x, y), Vec2::splat(1.5)), 0.0, t.dots);
+            x += step;
+        }
+        y += step;
+    }
+}
+
+fn empty_hint(p: &Painter, r: Rect, t: &Theme) {
+    let c = r.center();
+    p.text(
+        c - vec2(0.0, 22.0),
+        Align2::CENTER_CENTER,
+        "Drag a shape in, or press R and draw",
+        FontId::new(24.0, family(crate::domain::Font::Hand)),
+        t.muted,
+    );
+    p.text(
+        c + vec2(0.0, 14.0),
+        Align2::CENTER_CENTER,
+        "Double-click for text. A connects shapes, P draws freehand, ? lists every shortcut.",
+        FontId::proportional(13.5),
+        t.muted,
+    );
+}
+
+impl Canvas {
+    pub fn paint(&self, ed: &Editor, ui: &Ui, hover: Option<Pos2>, look: &Look) {
+        let t = &theme(look.dark);
+        let p = &ui.painter_at(ed.viewport);
+        p.rect_filled(ed.viewport, 0.0, t.paper);
+        paint_grid(ed, p, t);
+        self.paint_elements(ed, p, look);
+        self.paint_selection(ed, p, t);
+        self.paint_handles(ed, p, t, hover);
+        self.paint_quick_dots(ed, p, t, hover);
+        self.paint_bind_target(ed, p, t, hover);
+        let v = ed.view();
+        let thin = Stroke::new(1.0, t.accent);
+        for g in &self.guides {
+            p.line_segment(g.map(|q| v.to_screen(q)), Stroke::new(1.0, t.guide));
+        }
+        if let (Drag::Marquee { start, .. }, Some(h)) = (&self.drag, ui.input(|i| i.pointer.interact_pos())) {
+            let r = Rect::from_two_pos(v.to_screen(*start), h);
+            p.rect(r, 2.0, t.accent.gamma_multiply(0.08), thin, StrokeKind::Middle);
+        }
+        if let (Tool::Eraser, Some(h)) = (ed.tool, hover) {
+            p.circle_stroke(h, 8.0, Stroke::new(1.5, t.muted));
+        }
+        if ed.elems().is_empty() && self.is_idle() {
+            empty_hint(p, ed.viewport, t);
+        }
+    }
+
+    fn paint_elements(&self, ed: &Editor, p: &Painter, look: &Look) {
+        let v = ed.view();
+        let paper = theme(look.dark).paper;
+        let editing = ed.editing.as_ref().map(|e| e.id);
+        for e in ed.elems() {
+            let Some(c) = ed.scene.get(e.id) else { continue };
+            if v.rect(c.bounds).expand(20.0 * v.zoom.max(1.0)).intersects(ed.viewport) {
+                paint_element(p, c, v, look.dark, paper, editing == Some(e.id), look.textures);
+            }
+        }
+    }
+
+    fn paint_selection(&self, ed: &Editor, p: &Painter, t: &Theme) {
+        let v = ed.view();
+        for e in ed.selected() {
+            match &e.kind {
+                Kind::Connector(_) => {
+                    if let Some(c) = ed.scene.get(e.id) {
+                        let pts = c.path.iter().map(|q| v.to_screen(*q)).collect();
+                        p.add(Shape::line(pts, Stroke::new(1.0, t.accent.gamma_multiply(0.55))));
+                    }
+                }
+                _ if ed.selection.len() > 1 => {
+                    let r = v.rect(ed.box_of(e)).expand(3.0);
+                    p.rect_stroke(r, 2.0, Stroke::new(1.0, t.accent.gamma_multiply(0.5)), StrokeKind::Middle);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn paint_handles(&self, ed: &Editor, p: &Painter, t: &Theme, hover: Option<Pos2>) {
+        let v = ed.view();
+        let thin = Stroke::new(1.0, t.accent);
+        let creating = matches!(self.drag, Drag::Create { .. } | Drag::Draw { .. });
+        if self.resizable(ed) && !creating {
+            if ed.frame().is_some() {
+                let at = |h: Vec2| self.handle_pos(ed, h).unwrap();
+                p.add(Shape::closed_line([0, 2, 4, 6].map(|i| at(HANDLES[i])).to_vec(), thin));
+                for h in HANDLES {
+                    p.rect(
+                        Rect::from_center_size(at(h), Vec2::splat(7.0)),
+                        2.0,
+                        t.paper,
+                        thin,
+                        StrokeKind::Middle,
+                    );
+                }
+                if let Some(q) = self.rotate_handle(ed) {
+                    let hot = near(hover, q) || matches!(self.drag, Drag::Rotate(_));
+                    paint_rotate_handle(p, q, hot, t);
+                }
+            }
+        } else if let Some(e) = ed.single().filter(|e| e.connector().is_some() && ed.editing.is_none()) {
+            for (_, q, real) in ed.via_handles(e) {
+                knob(p, t, v.to_screen(q), if real { 5.0 } else { 3.5 }, !real);
+            }
+            if let Some(path) = ed.scene.get(e.id).map(|c| &c.path) {
+                knob(p, t, v.to_screen(path[0]), 5.0, false);
+                knob(p, t, v.to_screen(path[path.len() - 1]), 5.0, false);
+            }
+        }
+    }
+
+    fn paint_quick_dots(&self, ed: &Editor, p: &Painter, t: &Theme, hover: Option<Pos2>) {
+        // Titik sambung cepat di sekitar shape.
+        if let Some(d) = self.quick_target(ed, hover).and_then(|id| self.quick_dots(ed, id)) {
+            for (side, q) in d {
+                let hot = near(hover, q);
+                let (r, col) = if hot { (9.0, t.accent) } else { (6.0, t.accent.gamma_multiply(0.35)) };
+                p.circle_filled(q, r, col);
+                let dir = self
+                    .quick_target(ed, hover)
+                    .and_then(|i| ed.get(i)?.geo())
+                    .map_or(side.dir(), |g| g.dir(side));
+                let (d, n) = (dir * r * 0.45, dir.rot90() * r * 0.45);
+                p.add(Shape::line(
+                    vec![q - d * 0.4 + n, q + d * 0.7, q - d * 0.4 - n],
+                    Stroke::new(1.5, t.paper),
+                ));
+            }
+        }
+    }
+
+    /// Sorot shape yang bakal ditempel konektor.
+    fn paint_bind_target(&self, ed: &Editor, p: &Painter, t: &Theme, hover: Option<Pos2>) {
+        let v = ed.view();
+        let target = match (&self.drag, ed.tool, hover) {
+            (Drag::End { id, first, .. }, ..) => {
+                ed.get(*id).and_then(|e| e.connector()).and_then(|c| if *first { c.a.bind } else { c.b.bind })
+            }
+            (Drag::None, Tool::Arrow | Tool::Line, Some(h)) => ed.bind_at(v.to_world(h), None),
+            _ => None,
+        };
+        if let Some((b, g)) = target.and_then(|b| Some((b, ed.get(b.id)?.geo()?))) {
+            let pts = g.outline().iter().map(|q| v.to_screen(*q)).collect();
+            p.add(Shape::closed_line(pts, Stroke::new(4.0, t.accent.gamma_multiply(0.3))));
+            for s in SIDES {
+                let on = b.side == Some(s);
+                knob(p, t, v.to_screen(g.anchor(s)), if on { 6.5 } else { 4.0 }, on);
+            }
+        }
+    }
+}

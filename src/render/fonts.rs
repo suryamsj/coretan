@@ -1,5 +1,5 @@
 //! Font diambil dari sistem saat jalan, dengan cadangan font bawaan egui kalau nggak ketemu.
-use crate::model::Font;
+use crate::domain::Font;
 use egui::{FontData, FontDefinitions, FontFamily};
 use std::sync::Arc;
 
@@ -39,6 +39,6 @@ impl Fonts {
 
     /// Data font utama untuk sebuah keluarga, dipakai export PNG.
     pub fn primary(&self, f: Font) -> &FontData {
-        &self.defs.font_data[&self.defs.families[&crate::scene::family(f)][0]]
+        &self.defs.font_data[&self.defs.families[&super::text::family(f)][0]]
     }
 }

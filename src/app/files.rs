@@ -1,0 +1,309 @@
+//! Buka, simpan, export, dan jaga-jaga supaya kerjaan nggak hilang.
+use super::App;
+use super::canvas::Canvas;
+use crate::domain::{Doc, Element, Id};
+use crate::formats::{self, export, image_file};
+use crate::platform::recovery::Recovery;
+use egui::{Context, Pos2, Vec2, ViewportCommand};
+use std::path::{Path, PathBuf};
+
+/// Hal yang ditunda sampai orangnya memutuskan mau menyimpan atau nggak.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Pending {
+    Close,
+    New,
+    /// `None` = tanya dulu file yang mana.
+    Open(Option<PathBuf>),
+}
+
+/// Hubungan dokumen yang terbuka dengan disk.
+#[derive(Default)]
+pub struct Session {
+    pub path: Option<PathBuf>,
+    pub pending: Option<Pending>,
+    pub recovery: Option<Recovery>,
+    /// Nama awal untuk hasil import yang belum disimpan.
+    suggested: Option<String>,
+    /// Revisi terakhir yang sudah dicadangkan.
+    backed_up: Option<u64>,
+    allow_close: bool,
+    title: String,
+}
+
+/// Jeda minimal antar penulisan cadangan, dalam detik.
+const BACKUP_DELAY: f64 = 2.0;
+
+fn file_name(p: &Path) -> String {
+    p.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+fn is_image(p: &Path) -> bool {
+    let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    // SVG export draw.io masih menyimpan diagramnya: buka itu, bukan gambarnya.
+    let diagram = || {
+        ext == "svg"
+            && std::fs::read_to_string(p)
+                .is_ok_and(|s| s.contains("mxfile") && formats::drawio::read(&s).is_ok())
+    };
+    image_file::EXTENSIONS.contains(&ext.as_str()) && !diagram()
+}
+
+/// Tulis ke file sementara dulu, jadi file lama nggak rusak kalau gagal di tengah jalan.
+fn write_safely(path: &Path, text: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("coretan.tmp");
+    let res = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path));
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+impl App {
+    pub fn doc_name(&self) -> String {
+        let from_path = self.session.path.as_ref().and_then(|p| p.file_stem());
+        from_path
+            .map(|s| s.to_string_lossy().into_owned())
+            .or_else(|| self.session.suggested.clone())
+            .unwrap_or("Untitled".into())
+    }
+
+    // ---- buka ----
+
+    fn load(&mut self, doc: Doc, path: Option<PathBuf>, saved: bool) {
+        self.editor.load(doc, saved);
+        self.canvas = Canvas::default();
+        self.textures.clear();
+        self.session.path = path;
+        self.session.suggested = None;
+    }
+
+    pub fn open_path(&mut self, path: &Path) {
+        let read = std::fs::read_to_string(path).map_err(|e| e.to_string());
+        let opened = read.and_then(|s| match formats::detect(&s) {
+            Some(imported) => imported.map(|i| self.load_import(i, path)),
+            None => Doc::from_json(&s).map(|d| self.load(d, Some(path.to_owned()), true)),
+        });
+        if let Err(e) = opened {
+            self.notify(format!("Could not open {}: {e}", path.display()));
+        }
+    }
+
+    /// Hasil import jadi dokumen baru, file aslinya nggak pernah ditimpa.
+    fn load_import(&mut self, i: formats::Imported, path: &Path) {
+        self.load(i.doc, None, false);
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        self.session.suggested = Some(stem.trim_end_matches(".drawio").to_owned());
+        let name = file_name(path);
+        self.notify(match i.skipped {
+            0 => format!("Imported {name}"),
+            1 => format!("Imported {name}. 1 item could not be converted."),
+            n => format!("Imported {name}. {n} items could not be converted."),
+        });
+    }
+
+    fn pick_document(&mut self) {
+        let all: Vec<&str> = std::iter::once("coretan").chain(formats::IMPORTS.iter().copied()).collect();
+        if let Some(p) = rfd::FileDialog::new().add_filter("Diagrams", &all).pick_file() {
+            self.open_path(&p);
+        }
+    }
+
+    /// Jalankan `p`, tapi tanya dulu kalau ada perubahan yang belum disimpan.
+    pub fn request(&mut self, ctx: &Context, p: Pending) {
+        self.editor.finish_edit();
+        if self.editor.has_unsaved_changes() {
+            self.session.pending = Some(p);
+        } else {
+            self.run_pending(ctx, p);
+        }
+    }
+
+    pub fn run_pending(&mut self, ctx: &Context, p: Pending) {
+        self.session.pending = None;
+        match p {
+            Pending::Close => {
+                self.session.allow_close = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+            Pending::New => self.load(Doc::default(), None, true),
+            Pending::Open(Some(p)) => self.open_path(&p),
+            Pending::Open(None) => self.pick_document(),
+        }
+    }
+
+    pub fn accept_dropped_files(&mut self, ctx: &Context) {
+        let (files, at) = ctx.input(|i| {
+            let files: Vec<PathBuf> = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect();
+            (files, i.pointer.latest_pos())
+        });
+        let (pics, docs): (Vec<_>, Vec<_>) = files.into_iter().partition(|p| is_image(p));
+        if !pics.is_empty() {
+            let area = self.editor.viewport;
+            let at = at.filter(|p| area.contains(*p)).unwrap_or(area.center());
+            self.add_image_files(&pics, self.editor.view().to_world(at));
+        }
+        if let Some(p) = docs.into_iter().next() {
+            self.request(ctx, Pending::Open(Some(p)));
+        }
+    }
+
+    // ---- gambar ----
+
+    pub fn add_image(&mut self, bytes: &[u8], at: Pos2) -> Result<Id, String> {
+        let (blob, size) = image_file::load(bytes)?;
+        Ok(self.editor.add_image(blob, size, at))
+    }
+
+    fn add_image_files(&mut self, paths: &[PathBuf], at: Pos2) {
+        for (i, p) in paths.iter().enumerate() {
+            let at = at + Vec2::splat(24.0 * i as f32);
+            let read = std::fs::read(p).map_err(|e| e.to_string());
+            if let Err(e) = read.and_then(|b| self.add_image(&b, at)) {
+                self.notify(format!("Could not add {}: {e}", file_name(p)));
+            }
+        }
+    }
+
+    pub fn pick_images(&mut self) {
+        self.editor.finish_edit();
+        let dialog = rfd::FileDialog::new().add_filter("Images", image_file::EXTENSIONS);
+        if let Some(p) = dialog.pick_files() {
+            let at = self.editor.view().to_world(self.editor.viewport.center());
+            self.add_image_files(&p, at);
+        }
+    }
+
+    // ---- simpan ----
+
+    /// Return false kalau batal atau gagal.
+    pub fn save_file(&mut self, ask: bool) -> bool {
+        self.editor.finish_edit();
+        let known = self.session.path.clone().filter(|_| !ask);
+        let path = known.or_else(|| {
+            rfd::FileDialog::new()
+                .add_filter("Coretan", &["coretan"])
+                .set_file_name(format!("{}.coretan", self.doc_name()))
+                .save_file()
+        });
+        path.is_some_and(|p| self.save_to(&p))
+    }
+
+    pub fn save_to(&mut self, path: &Path) -> bool {
+        match write_safely(path, &self.editor.doc.pruned().to_json()) {
+            Ok(()) => {
+                self.editor.mark_saved();
+                self.session.path = Some(path.to_owned());
+                self.notify("Saved");
+                true
+            }
+            Err(e) => {
+                self.notify(format!("Could not save: {e}"));
+                false
+            }
+        }
+    }
+
+    // ---- export ----
+
+    pub fn render_svg(&self, only_selection: bool, background: bool) -> Option<String> {
+        let ed = &self.editor;
+        let elems: Vec<&Element> =
+            if only_selection { ed.selected().collect() } else { ed.elems().iter().collect() };
+        let opt = export::Options { background };
+        Some(self.exporter.svg(&elems, &ed.scene, &ed.doc.images, &opt)?.0)
+    }
+
+    pub fn render_png(&self, only_selection: bool, background: bool) -> Result<Vec<u8>, String> {
+        let svg = self.render_svg(only_selection, background).ok_or("Nothing to export yet")?;
+        self.exporter.png(&svg, 2.0)
+    }
+
+    /// Export pilihan, atau sehalaman kalau nggak ada yang dipilih.
+    pub fn export(&mut self, png: bool, background: bool) {
+        self.editor.finish_edit();
+        let only = !self.editor.selection.is_empty();
+        let (kind, ext) = if png { ("PNG", "png") } else { ("SVG", "svg") };
+        let data = if png {
+            self.render_png(only, background)
+        } else {
+            let svg = self.render_svg(only, background);
+            svg.map(String::into_bytes).ok_or("Nothing to export yet".into())
+        };
+        let bytes = match data {
+            Ok(b) => b,
+            Err(e) => return self.notify(e),
+        };
+        let dialog = rfd::FileDialog::new()
+            .add_filter(kind, &[ext])
+            .set_file_name(format!("{}.{ext}", self.doc_name()));
+        let Some(p) = dialog.save_file() else { return };
+        self.notify(match std::fs::write(&p, bytes) {
+            Ok(()) => format!("Exported {}", file_name(&p)),
+            Err(e) => format!("Could not export: {e}"),
+        });
+    }
+
+    // ---- cadangan dan penutupan ----
+
+    pub fn restore(&mut self) {
+        let saved = self.session.recovery.as_ref().and_then(Recovery::read);
+        if let Some((path, doc)) = saved {
+            self.load(doc, path, false);
+            self.notify("Restored unsaved work from last time");
+        }
+    }
+
+    fn write_recovery(&mut self) {
+        let Some(r) = &self.session.recovery else { return };
+        if self.editor.is_dirty() && !self.session.allow_close {
+            r.write(self.session.path.as_deref(), self.editor.committed());
+        } else {
+            r.clear();
+        }
+        self.session.backed_up = Some(self.editor.revision());
+    }
+
+    /// Dipanggil tiap frame; menulis paling sering tiap beberapa detik.
+    pub fn keep_recovery(&mut self, ctx: &Context) {
+        let current = self.session.backed_up == Some(self.editor.revision());
+        if current || self.editor.is_loading() || self.session.recovery.is_none() {
+            return;
+        }
+        let timer = egui::Id::unique("recovery-timer");
+        let now = ctx.input(|i| i.time);
+        let since = ctx.data_mut(|d| *d.get_temp_mut_or(timer, now));
+        if !self.editor.is_dirty() || now - since > BACKUP_DELAY {
+            self.write_recovery();
+            ctx.data_mut(|d| d.remove::<f64>(timer));
+        } else {
+            ctx.request_repaint_after_secs(BACKUP_DELAY as f32 + 0.1);
+        }
+    }
+
+    pub fn guard_close(&mut self, ctx: &Context) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.session.allow_close {
+            self.editor.finish_edit();
+            if self.editor.has_unsaved_changes() {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                self.session.pending = Some(Pending::Close);
+            }
+        }
+    }
+
+    pub fn finish_session(&mut self) {
+        if !self.session.allow_close {
+            self.editor.finish_edit();
+            self.editor.commit();
+        }
+        self.write_recovery();
+    }
+
+    pub fn update_title(&mut self, ctx: &Context) {
+        let mark = if self.editor.is_dirty() { "• " } else { "" };
+        let title = format!("{mark}{} - Coretan", self.doc_name());
+        if title != self.session.title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.session.title = title;
+        }
+    }
+}

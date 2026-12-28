@@ -1,0 +1,131 @@
+//! Awal gestur: menentukan apa yang terjadi saat tombol mouse ditekan.
+use super::Canvas;
+use super::gestures::{Drag, Move, Resize, Rotate};
+use super::handles::GRAB;
+use crate::domain::*;
+use crate::editor::{Editor, Tool};
+use egui::{Modifiers, Pos2, Rect, Vec2, vec2};
+
+/// Jarak klik ke ujung dan titik belok konektor, dalam piksel layar.
+const POINT_GRAB: f32 = 9.0;
+
+impl Canvas {
+    pub fn double_click(&mut self, ed: &mut Editor, screen: Pos2) {
+        let p = ed.view().to_world(screen);
+        let via = ed.single().and_then(|e| {
+            let hit = |h: &(usize, Pos2, bool)| h.2 && ed.view().to_screen(h.1).distance(screen) < POINT_GRAB;
+            Some((e.id, ed.via_handles(e).into_iter().find(hit)?.0))
+        });
+        if let Some((id, ix)) = via {
+            if let Some(c) = ed.get_mut(id).and_then(|e| e.connector_mut()) {
+                c.via.remove(ix);
+            }
+        } else if let Some(id) = ed.hit(p) {
+            ed.start_edit(id);
+        } else {
+            ed.tool = Tool::Shape(ShapeKind::Text);
+            self.press(ed, screen, Modifiers::NONE);
+        }
+    }
+
+    pub fn press(&mut self, ed: &mut Editor, screen: Pos2, m: Modifiers) {
+        let v = ed.view();
+        let p = v.to_world(screen);
+        match ed.tool {
+            Tool::Hand => self.drag = Drag::Pan,
+            Tool::Eraser => self.drag = Drag::Erase,
+            Tool::Draw => {
+                let id = ed.add(Kind::Draw { pts: vec![p] });
+                ed.selection.clear();
+                self.drag = Drag::Draw { id };
+            }
+            Tool::Shape(ShapeKind::Text) => {
+                let at = p - vec2(0.0, ed.style.font_size * 0.6);
+                let id = ed.add_shape(ShapeKind::Text, Rect::from_min_size(at, vec2(4.0, 25.0)));
+                ed.start_edit(id);
+            }
+            Tool::Shape(k) => {
+                let start = ed.snapped(p);
+                let id = ed.add_shape(k, Rect::from_min_size(start, Vec2::ZERO));
+                ed.selection = vec![id];
+                self.drag = Drag::Create { id, start };
+            }
+            Tool::Arrow | Tool::Line => {
+                let bind = if m.command { None } else { ed.bind_at(p, None) };
+                let pos = if bind.is_some() { p } else { ed.snapped(p) };
+                let heads = if ed.tool == Tool::Arrow { ed.heads } else { (Head::None, Head::None) };
+                let id = ed
+                    .add_connector(End { pos, bind, head: heads.0 }, End { pos, bind: None, head: heads.1 });
+                ed.selection = vec![id];
+                self.drag = Drag::End { id, first: false, fresh: true };
+            }
+            Tool::Select => self.press_select(ed, screen, p, m),
+        }
+    }
+
+    fn press_select(&mut self, ed: &mut Editor, screen: Pos2, p: Pos2, m: Modifiers) {
+        let grabbed = connector_handle(ed, screen).or_else(|| self.shape_handle(ed, screen, p));
+        if let Some(drag) = grabbed {
+            self.drag = drag;
+            return;
+        }
+        let Some(id) = ed.hit(p) else {
+            let base = if m.shift { ed.selection.clone() } else { vec![] };
+            ed.selection = base.clone();
+            self.drag = Drag::Marquee { start: p, base };
+            return;
+        };
+        let unit = ed.with_groups(&[id]);
+        let selected = ed.selection.contains(&id);
+        if m.shift && selected {
+            ed.selection.retain(|i| !unit.contains(i));
+            return;
+        }
+        if m.shift {
+            ed.selection.extend(unit);
+        } else if !selected {
+            ed.selection = unit;
+        }
+        if m.alt {
+            let copies = ed.detached_selection();
+            ed.paste_elems(&copies, Vec2::ZERO);
+        }
+        self.drag = Drag::Move(Move::new(ed, p, id));
+    }
+
+    /// Pegangan putar, ubah ukuran, atau titik sambung cepat di bawah kursor.
+    fn shape_handle(&self, ed: &Editor, screen: Pos2, p: Pos2) -> Option<Drag> {
+        let orig = || ed.selected().cloned().collect();
+        if let Some((bounds, angle)) = ed.frame() {
+            if self.rotate_handle(ed).is_some_and(|q| q.distance(screen) < GRAB) {
+                let center = bounds.center();
+                let from = (p - center).angle();
+                return Some(Drag::Rotate(Rotate { orig: orig(), center, from, angle }));
+            }
+            if let Some(handle) = self.handle_at(ed, screen) {
+                return Some(Drag::Resize(Resize { handle, orig: orig(), bounds, angle }));
+            }
+        }
+        let from = self.quick_target(ed, Some(screen))?;
+        let dots = self.quick_dots(ed, from)?;
+        let (side, _) = dots.into_iter().find(|(_, q)| q.distance(screen) < GRAB)?;
+        Some(Drag::Quick { from, side, start: screen })
+    }
+}
+
+/// Ujung atau titik belok konektor terpilih yang ada di bawah kursor.
+fn connector_handle(ed: &Editor, screen: Pos2) -> Option<Drag> {
+    let v = ed.view();
+    let near = |q: Pos2| v.to_screen(q).distance(screen) < POINT_GRAB;
+    let e = ed.single().filter(|e| e.connector().is_some())?;
+    let path = &ed.scene.get(e.id)?.path;
+    let end = |first| Some(Drag::End { id: e.id, first, fresh: false });
+    if near(*path.first()?) {
+        return end(true);
+    }
+    if near(*path.last()?) {
+        return end(false);
+    }
+    let (ix, _, exists) = ed.via_handles(e).into_iter().find(|h| near(h.1))?;
+    Some(Drag::Via { id: e.id, ix, insert: !exists, start: screen })
+}

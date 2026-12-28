@@ -1,0 +1,72 @@
+//! Pegangan ubah ukuran, putar, dan titik sambung cepat.
+use super::Canvas;
+use crate::domain::*;
+use crate::editor::{Editor, SIDES, Tool};
+use egui::{Pos2, Vec2, emath::Rot2, vec2};
+
+pub const HANDLES: [Vec2; 8] = [
+    vec2(-1., -1.),
+    vec2(0., -1.),
+    vec2(1., -1.),
+    vec2(1., 0.),
+    vec2(1., 1.),
+    vec2(0., 1.),
+    vec2(-1., 1.),
+    vec2(-1., 0.),
+];
+
+/// Jarak klik ke titik sambung dan pegangan putar, dalam piksel layar.
+pub const GRAB: f32 = 10.0;
+
+impl Canvas {
+    pub fn resizable(&self, ed: &Editor) -> bool {
+        ed.editing.is_none() && ed.selected().any(|e| e.connector().is_none())
+    }
+
+    pub fn handle_pos(&self, ed: &Editor, h: Vec2) -> Option<Pos2> {
+        let (r, angle) = ed.frame()?;
+        let r = ed.view().rect(r).expand(5.0);
+        Some(r.center() + Rot2::from_angle(angle) * (h * r.size() / 2.0))
+    }
+
+    /// Pegangan putar, di luar sudut kanan atas supaya nggak rebutan sama titik sambung.
+    pub fn rotate_handle(&self, ed: &Editor) -> Option<Pos2> {
+        if !self.resizable(ed) || ed.tool != Tool::Select {
+            return None;
+        }
+        let (_, angle) = ed.frame()?;
+        Some(self.handle_pos(ed, vec2(1.0, -1.0))? + Rot2::from_angle(angle) * vec2(15.0, -15.0))
+    }
+
+    pub fn handle_at(&self, ed: &Editor, screen: Pos2) -> Option<Vec2> {
+        if !self.resizable(ed) || ed.tool != Tool::Select {
+            return None;
+        }
+        HANDLES.into_iter().find(|h| self.handle_pos(ed, *h).is_some_and(|q| q.distance(screen) < 8.0))
+    }
+
+    /// Titik "+" di luar tiap sisi untuk bikin sambungan cepat.
+    pub fn quick_dots(&self, ed: &Editor, id: Id) -> Option<[(Side, Pos2); 4]> {
+        let g = ed.get(id)?.geo().filter(|g| g.kind != ShapeKind::Text)?;
+        let v = ed.view();
+        Some(SIDES.map(|s| (s, v.to_screen(g.anchor(s)) + g.dir(s) * 22.0)))
+    }
+
+    /// Shape yang titik cepatnya sedang tampil.
+    pub fn quick_target(&self, ed: &Editor, screen: Option<Pos2>) -> Option<Id> {
+        if ed.tool != Tool::Select || !self.is_idle() || ed.editing.is_some() {
+            return None;
+        }
+        if let Some(e) = ed.single() {
+            return (e.shape().is_some() && !e.is_text()).then_some(e.id);
+        }
+        let p = screen.filter(|_| ed.selection.is_empty())?;
+        let v = ed.view();
+        ed.elems()
+            .iter()
+            .filter_map(|e| Some((e.id, e.geo().filter(|g| g.kind != ShapeKind::Text)?.aabb())))
+            .filter(|(_, r)| v.rect(*r).expand(30.0).contains(p))
+            .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
+            .map(|x| x.0)
+    }
+}

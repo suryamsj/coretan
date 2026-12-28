@@ -22,6 +22,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundleIconFile</key><string>coretan</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>NSHumanReadableCopyright</key><string>MIT License</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 P

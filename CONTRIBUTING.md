@@ -1,0 +1,68 @@
+# Ikut bantu Coretan
+
+Makasih udah mampir. Lapor bug, usul fitur, atau kirim kode, semuanya boleh.
+
+## Mulai
+
+Butuh [Rust](https://rustup.rs) 1.95 ke atas.
+
+    cargo run               # jalanin
+    cargo test              # tes, plus screenshot ke target/shots
+    cargo fmt
+    cargo clippy --all-targets
+
+## Lapor bug
+
+Buka issue, sebutin sistem operasinya, langkah buat ngulanginnya, dan apa yang lu harapkan.
+Kalau bug-nya soal file tertentu, lampirkan filenya (pastiin isinya boleh dibagi).
+
+## Kirim kode
+
+1. Bikin branch dari `main`, misalnya `fix/panah-putus`.
+2. Perbaikan bug sebaiknya bawa tes yang gagal sebelum diperbaiki.
+3. Pastiin `cargo fmt`, `cargo clippy --all-targets`, dan `cargo test` bersih.
+4. Kalau ngubah tampilan, lihat `target/shots` dan tempel gambarnya di PR.
+5. Satu PR satu urusan. Buat perubahan besar, buka issue dulu biar arahnya cocok.
+
+Tulisan di aplikasi pakai bahasa Inggris, komentar kode pakai bahasa Indonesia. Komentar cukup
+buat menjelaskan alasan, bukan mengulang isi kodenya.
+
+## Susunan kode
+
+| Modul | Isi | Boleh pakai |
+| --- | --- | --- |
+| `domain` | Dokumen, elemen, katalog shape, geometri | - |
+| `command` | Daftar perintah, shortcut, susunan menu | - |
+| `render` | Elemen jadi garis dan teks, efek coretan, font | `domain` |
+| `editor` | Pilihan, undo, halaman, clipboard, zoom | `domain`, `render` |
+| `formats` | Baca draw.io dan Excalidraw, tulis SVG dan PNG | `domain`, `render` |
+| `platform` | Menu native, file cadangan | `domain`, `command` |
+| `ui` | Tema, ikon, tombol | `domain`, `render` |
+| `app` | Merangkai semuanya: kanvas, panel, dialog, file | semua |
+
+Batas ini dijaga tes `layers_only_depend_inwards`. Kalau tesnya gagal, biasanya kodenya
+perlu pindah tempat, bukan aturannya yang dilonggarin.
+
+Kanvas dan export memakai daftar gambar yang sama dari `render`, jadi hasilnya selalu sama.
+
+## Nambah shape
+
+1. Tambah satu baris di tabel `shapes!` di `src/domain/shape/mod.rs`: nama, label, kategori,
+   ukuran bawaan (kelipatan 20), dan fungsi gambarnya.
+2. Tulis fungsi gambarnya di file kategori yang cocok, misalnya `infra.rs`. Pakai `Figure::new`
+   kalau teksnya di dalam, `Figure::icon` kalau teksnya di bawah.
+3. Kalau draw.io punya padanannya, daftarin namanya di `exact_kind` (`src/formats/drawio.rs`).
+4. Jalanin `cargo test`, lalu lihat `target/shots/shapes.png`.
+
+Palet, ikon, export, dan sambungan konektor langsung ikut. Nama variannya tersimpan di file
+`.coretan`, jadi jangan diganti setelah dirilis. Naikkan `FORMAT_VERSION` juga, supaya versi
+lama kasih pesan yang jelas waktu membuka file baru.
+
+## Nambah perintah menu
+
+Tambah varian di `Command` (`src/command.rs`), isi `label` dan `shortcut`, taruh di `MENUS`,
+lalu tangani di `src/app/commands.rs`. Menu macOS, Windows, dan menu cadangan ikut sendiri.
+
+## Lisensi
+
+Kontribusi lu dirilis dengan [lisensi MIT](LICENSE), sama seperti proyek ini.

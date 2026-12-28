@@ -1,8 +1,9 @@
 //! Export SVG (teks tetap teks) dan PNG (SVG yang sama dirender resvg).
-use crate::fonts::Fonts;
-use crate::images::{Images, data_url};
-use crate::model::{Element, Font, Rgb};
-use crate::scene::{Paint, Prim, Scene};
+use super::image_file::data_url;
+use crate::domain::images::Images;
+use crate::domain::{Element, Font, Rgb};
+use crate::render::fonts::Fonts;
+use crate::render::scene::{Paint, Prim, Scene};
 use egui::{Pos2, Rect};
 use resvg::{tiny_skia, usvg};
 use std::fmt::Write;
@@ -58,9 +59,7 @@ impl Exporter {
             let ids = db.load_font_source(usvg::fontdb::Source::Binary(Arc::new(bytes)));
             let info = ids.iter().filter_map(|i| db.face(*i)).find(|i| i.index == data.index);
             faces.push(Face {
-                family: info
-                    .and_then(|i| i.families.first())
-                    .map_or("sans-serif".into(), |f| f.0.clone()),
+                family: info.and_then(|i| i.families.first()).map_or("sans-serif".into(), |f| f.0.clone()),
                 weight: info.map_or(400, |i| i.weight.0),
             });
         }
@@ -72,7 +71,13 @@ impl Exporter {
     }
 
     /// `None` kalau nggak ada yang bisa diexport.
-    pub fn svg(&self, elems: &[&Element], scene: &Scene, images: &Images, opt: &Options) -> Option<(String, Rect)> {
+    pub fn svg(
+        &self,
+        elems: &[&Element],
+        scene: &Scene,
+        images: &Images,
+        opt: &Options,
+    ) -> Option<(String, Rect)> {
         let r = elems
             .iter()
             .filter_map(|e| Some(scene.get(e.id)?.bounds.expand(e.style.width + 6.0)))
@@ -80,13 +85,21 @@ impl Exporter {
             .expand(14.0);
         let mut s = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{:.2} {:.2} {:.2} {:.2}\" width=\"{:.2}\" height=\"{:.2}\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n",
-            r.min.x, r.min.y, r.width(), r.height(), r.width(), r.height()
+            r.min.x,
+            r.min.y,
+            r.width(),
+            r.height(),
+            r.width(),
+            r.height()
         );
         if opt.background {
             let _ = writeln!(
                 s,
                 "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"#ffffff\"/>",
-                r.min.x, r.min.y, r.width(), r.height()
+                r.min.x,
+                r.min.y,
+                r.width(),
+                r.height()
             );
         }
         for e in elems {
@@ -111,7 +124,11 @@ impl Exporter {
                         Some(b) => writeln!(
                             s,
                             "<image{turn} x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" preserveAspectRatio=\"none\" href=\"{}\"/>",
-                            rect.min.x, rect.min.y, rect.width(), rect.height(), data_url(b)
+                            rect.min.x,
+                            rect.min.y,
+                            rect.width(),
+                            rect.height(),
+                            data_url(b)
                         ),
                         None => Ok(()),
                     },
