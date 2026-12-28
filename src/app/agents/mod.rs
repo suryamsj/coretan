@@ -4,7 +4,7 @@ mod change;
 mod look;
 
 use super::App;
-use crate::agent::link::{Call, Host};
+use crate::agent::link::{self, Call, Host};
 use crate::agent::{Reply, text_part};
 use crate::domain::Doc;
 use crate::lang::{tr, trf};
@@ -19,6 +19,8 @@ pub struct Agents {
     /// Tempat alamat sambungannya ditulis; `None` = agent nggak bisa masuk.
     pub dir: Option<PathBuf>,
     host: Option<Host>,
+    /// Yang ditulis di perintah untuk agent.
+    pub program: PathBuf,
     /// Kenapa sambungannya gagal dibuka.
     pub problem: Option<String>,
     waiting: Vec<Call>,
@@ -77,7 +79,10 @@ impl App {
         if a.host.is_none() && a.problem.is_none() {
             let waker = ctx.clone();
             match Host::start(dir, move || waker.request_repaint()) {
-                Ok(host) => a.host = Some(host),
+                Ok(host) => {
+                    a.program = link::program(Some(dir));
+                    a.host = Some(host);
+                }
                 Err(e) => a.problem = Some(e.to_string()),
             }
         }

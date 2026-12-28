@@ -361,9 +361,20 @@ fn settings_explain_how_to_connect() {
     h.get_by_label("Copy the command").click();
     h.step();
     let copied = h.output().platform_output.commands.iter().any(
-        |c| matches!(c, egui::OutputCommand::CopyText(t) if t.starts_with("claude mcp add") && t.ends_with("--mcp")),
+        |c| matches!(c, egui::OutputCommand::CopyText(t) if t.starts_with("claude mcp add") && t.ends_with("\" mcp") && !t.contains(" -- ")),
     );
     assert!(copied);
+    #[cfg(unix)]
+    {
+        // Jalan pintasnya selalu menunjuk ke aplikasi yang terakhir dibuka.
+        let link = dir.join("coretan-mcp");
+        let here = std::env::current_exe().unwrap();
+        assert_eq!(std::fs::read_link(&link).unwrap(), here);
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink("/tempat/lama/coretan", &link).unwrap();
+        assert_eq!(link::program(Some(&dir)), link);
+        assert_eq!(std::fs::read_link(&link).unwrap(), here);
+    }
     drop(h);
     std::fs::remove_dir_all(dir).unwrap();
 }

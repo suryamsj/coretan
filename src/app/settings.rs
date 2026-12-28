@@ -1,6 +1,7 @@
 //! Halaman pengaturan. Tiap perubahan langsung dipakai, jadi nggak ada tombol simpan.
 use super::dialogs::{Dialog, modal};
 use super::{App, Prefs};
+use crate::agent::ARGUMENT;
 use crate::domain::Font;
 use crate::lang::{Lang, tr, trf};
 use crate::ui::theme::{Skin, Theme, theme};
@@ -49,6 +50,7 @@ impl App {
         let status = self.agents_can_enter().then(|| self.agent_status());
         let status = status.or(self.agents.problem.is_some().then(|| self.agent_status()));
         let mut copied = false;
+        let program = self.agents.program.display().to_string();
         let screen = ctx.content_rect().size();
         let size = vec2(640f32.min(screen.x - 80.0), 400f32.min(screen.y - 80.0));
         let r = modal(ctx, "settings", |ui| {
@@ -66,7 +68,7 @@ impl App {
                         Tab::Appearance => appearance(ui, &mut new, t),
                         Tab::Drawing => drawing(ui, &mut new, t),
                         Tab::Language => language(ui, &mut new, t),
-                        Tab::Agents => copied = agents(ui, &mut new, status.as_deref(), t),
+                        Tab::Agents => copied = agents(ui, &mut new, status.as_deref(), &program, t),
                     }
                 });
             });
@@ -224,7 +226,7 @@ fn language(ui: &mut Ui, p: &mut Prefs, t: &Theme) {
 }
 
 /// Return true kalau ada yang disalin.
-fn agents(ui: &mut Ui, p: &mut Prefs, status: Option<&str>, t: &Theme) -> bool {
+fn agents(ui: &mut Ui, p: &mut Prefs, status: Option<&str>, program: &str, t: &Theme) -> bool {
     ui.add_space(8.0);
     ui.add(Checkbox::new(&mut p.agents, tr("Let AI agents work in Coretan")));
     note(
@@ -234,19 +236,23 @@ fn agents(ui: &mut Ui, p: &mut Prefs, status: Option<&str>, t: &Theme) -> bool {
         ),
         t,
     );
-    if !p.agents {
-        return false;
-    }
-    if let Some(s) = status {
+    if let Some(s) = status.filter(|_| p.agents) {
         note(ui, s, t);
     }
-    let program = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or("coretan".into());
+    if !p.agents || program.is_empty() {
+        return false;
+    }
     let config =
-        serde_json::json!({ "mcpServers": { "coretan": { "command": program, "args": ["--mcp"] } } });
+        serde_json::json!({ "mcpServers": { "coretan": { "command": program, "args": [ARGUMENT] } } });
     let config = serde_json::to_string_pretty(&config).unwrap_or_default();
-    let command = format!("claude mcp add --scope user coretan -- \"{program}\" --mcp");
+    let command = format!("claude mcp add --scope user coretan \"{program}\" {ARGUMENT}");
     heading(ui, "Claude Code", t);
-    note(ui, tr("Run this once in a terminal."), t);
+    let place = match std::env::consts::OS {
+        "macos" => tr("Paste this once in the Terminal app."),
+        "windows" => tr("Paste this once in PowerShell or Command Prompt."),
+        _ => tr("Paste this once in a terminal."),
+    };
+    note(ui, place, t);
     let first = snippet(ui, &command, "Copy the command", t);
     heading(ui, "Other apps", t);
     note(ui, tr("Add this to the app's MCP settings, then restart the app."), t);

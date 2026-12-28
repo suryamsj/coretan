@@ -62,7 +62,7 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     // Dijalankan AI agent, bukan orangnya: nggak ada jendela yang dibuka.
-    if args.first().is_some_and(|a| a == "--mcp") {
+    if args.first().is_some_and(|a| a == agent::ARGUMENT || a == "--mcp") {
         let _ = agent::run(eframe::storage_dir(APP_NAME).as_deref());
         return Ok(());
     }

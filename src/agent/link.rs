@@ -1,4 +1,4 @@
-//! Sambungan lokal antara `coretan --mcp` dan jendela Coretan: satu panggilan per sambungan.
+//! Sambungan lokal antara `coretan mcp` dan jendela Coretan: satu panggilan per sambungan.
 //!
 //! Alamatnya cuma 127.0.0.1, dan tiap panggilan harus membawa kunci acak dari file di folder data
 //! aplikasi. Jadi komputer lain dan halaman web nggak bisa ikut masuk.
@@ -160,6 +160,29 @@ fn serve(stream: TcpStream, key: &str, send: &Sender<Call>, wake: &dyn Fn()) -> 
     wake();
     let r = answered.recv_timeout(REPLY).unwrap_or_else(|_| Reply::error(BUSY));
     writeln!(out, "{}", json!([r.content, r.failed]))
+}
+
+/// Program yang dijalankan agent. Di Mac dan Linux berupa jalan pintas di folder data yang
+/// diperbarui tiap Coretan dibuka, jadi perintahnya tetap berlaku walau aplikasinya dipindah.
+/// Di Windows bikin jalan pintas butuh izin khusus, jadi dipakai alamat aslinya.
+pub fn program(dir: Option<&Path>) -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_else(|_| "coretan".into());
+    #[cfg(unix)]
+    if let Some(dir) = dir {
+        let link = dir.join("coretan-mcp");
+        let current = || fs::read_link(&link).is_ok_and(|to| to == exe);
+        if !current() {
+            let tmp = dir.join(format!("coretan-mcp.{}.tmp", std::process::id()));
+            let _ = fs::remove_file(&tmp);
+            let _ = std::os::unix::fs::symlink(&exe, &tmp).and_then(|()| fs::rename(&tmp, &link));
+        }
+        if current() {
+            return link;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+    exe
 }
 
 /// Dari sisi agent.
