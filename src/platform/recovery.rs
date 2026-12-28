@@ -8,6 +8,13 @@ pub struct Recovery {
     _lock: File,
 }
 
+pub struct Backup {
+    pub path: Option<PathBuf>,
+    pub doc: Doc,
+    /// Riwayat versinya, selama belum punya file.
+    pub draft: Option<String>,
+}
+
 impl Recovery {
     /// Tiap jendela aplikasi dapat slot sendiri, dijaga file lock.
     pub fn open(dir: &Path) -> Option<Self> {
@@ -19,15 +26,18 @@ impl Recovery {
         })
     }
 
-    pub fn read(&self) -> Option<(Option<PathBuf>, Doc)> {
+    pub fn read(&self) -> Option<Backup> {
         let text = fs::read_to_string(&self.file).ok()?;
-        let (path, doc): (_, serde_json::Value) = serde_json::from_str(&text).ok()?;
-        Some((path, Doc::from_json(&doc.to_string()).ok()?))
+        // Versi lama belum mencatat riwayatnya.
+        let (path, doc, draft) = serde_json::from_str::<(_, serde_json::Value, _)>(&text)
+            .or_else(|_| serde_json::from_str(&text).map(|(path, doc)| (path, doc, None)))
+            .ok()?;
+        Some(Backup { path, doc: Doc::from_json(&doc.to_string()).ok()?, draft })
     }
 
     /// Cadangan sifatnya usaha terbaik: gagal menulis nggak boleh mengganggu kerja.
-    pub fn write(&self, path: Option<&Path>, doc: &Doc) {
-        if let Ok(text) = serde_json::to_string(&(path, doc)) {
+    pub fn write(&self, path: Option<&Path>, doc: &Doc, draft: Option<&str>) {
+        if let Ok(text) = serde_json::to_string(&(path, doc, draft)) {
             let _ = fs::write(&self.file, text);
         }
     }

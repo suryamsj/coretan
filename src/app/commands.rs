@@ -60,7 +60,7 @@ impl App {
             Command::UnlockAll => ed.elems().iter().any(|e| e.locked),
             Command::Delete => !ed.movable().is_empty(),
             Command::SaveTemplate => self.library.is_some() && !ed.elems().is_empty(),
-            Command::Versions => self.versions.is_some(),
+            Command::Versions | Command::Recover => self.versions.is_some(),
             Command::CopyImage | Command::CopyMermaid => !ed.elems().is_empty(),
             Command::ExportPdf | Command::ExportDrawio | Command::Present | Command::PresentSteps => {
                 ed.doc.pages.iter().any(|p| !p.elements.is_empty())
@@ -157,6 +157,7 @@ impl App {
             Command::Shortcuts => self.dialog = Some(Dialog::Help),
             Command::SaveTemplate => self.open_save_template(),
             Command::Versions => self.open_versions(),
+            Command::Recover => self.open_drafts(),
             Command::Find => self.open_find(),
             Command::Templates => self.open_gallery(ctx),
             Command::FromText => self.open_text_box(),

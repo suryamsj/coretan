@@ -6,6 +6,7 @@ use crate::formats::picture::Painter;
 use crate::formats::{self, drawio, excalidraw, export, image_file};
 use crate::lang::{tr, trf};
 use crate::platform::recovery::Recovery;
+use crate::platform::versions::Version;
 use crate::render::Scene;
 use egui::{Context, Pos2, Vec2, ViewportCommand};
 use std::path::{Path, PathBuf};
@@ -18,6 +19,8 @@ pub enum Pending {
     New,
     /// `None` = tanya dulu file yang mana.
     Open(Option<PathBuf>),
+    /// Diagram yang dulu ditutup tanpa disimpan.
+    Recover(Version),
 }
 
 /// Hubungan dokumen yang terbuka dengan disk.
@@ -102,7 +105,7 @@ impl App {
 
     // ---- buka ----
 
-    fn load(&mut self, doc: Doc, path: Option<PathBuf>, saved: bool) {
+    pub fn load(&mut self, doc: Doc, path: Option<PathBuf>, saved: bool) {
         self.keep_leaving();
         self.editor.load(doc, saved);
         (self.session.draft, self.session.kept_at, self.session.seen) = (None, None, None);
@@ -167,6 +170,7 @@ impl App {
             Pending::New => self.load(blank(), None, true),
             Pending::Open(Some(p)) => self.open_path(&p),
             Pending::Open(None) => self.pick_document(),
+            Pending::Recover(v) => self.recover(&v),
         }
     }
 
@@ -392,8 +396,9 @@ impl App {
 
     pub fn restore(&mut self) {
         let saved = self.session.recovery.as_ref().and_then(Recovery::read);
-        if let Some((path, doc)) = saved {
-            self.load(doc, path, false);
+        if let Some(b) = saved {
+            self.load(b.doc, b.path, false);
+            self.session.draft = b.draft;
             self.notify(tr("Restored unsaved work from last time"));
         }
     }
@@ -401,7 +406,7 @@ impl App {
     pub fn write_recovery(&mut self) {
         let Some(r) = &self.session.recovery else { return };
         if self.editor.is_dirty() && !self.session.allow_close {
-            r.write(self.session.path.as_deref(), self.editor.committed());
+            r.write(self.session.path.as_deref(), self.editor.committed(), self.session.draft.as_deref());
         } else {
             r.clear();
         }
@@ -440,7 +445,10 @@ impl App {
             self.editor.finish_edit();
             self.editor.commit();
         }
-        self.keep_leaving();
+        // Yang bakal dipulihkan sendiri dari cadangan nggak perlu muncul juga di daftar.
+        if self.session.allow_close || self.session.path.is_some() {
+            self.keep_leaving();
+        }
         self.write_recovery();
     }
 

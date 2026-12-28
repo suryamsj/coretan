@@ -8,6 +8,7 @@ use super::{App, Tab};
 use crate::command::Command;
 use crate::editor::Tool;
 use crate::lang::{tr, trf};
+use crate::platform::versions::DRAFT_DAYS;
 use crate::ui::theme::Theme;
 use egui::{
     Align2, Area, Button, Context, Frame, Grid, Id, LayerId, Margin, Modal, Order, Rect, RichText, Shape,
@@ -119,7 +120,17 @@ impl App {
         let r = modal(ctx, "unsaved", |ui| {
             ui.set_width(340.0);
             ui.label(RichText::new(trf("Save changes to {}?", &[&self.doc_name()])).size(16.0).strong());
-            ui.label(tr("If you don't save, the changes since your last save are gone."));
+            // Yang berjanji masih bisa diambil lagi cuma kalau riwayatnya memang ada.
+            ui.label(match (&self.versions, &self.session.path) {
+                (None, _) => tr("If you don't save, the changes since your last save are gone.").to_owned(),
+                (_, Some(_)) => {
+                    tr("If you don't save, you can still find this in the file's version history.").to_owned()
+                }
+                (_, None) => trf(
+                    "If you don't save, you can get it back for {} days with File, Recover unsaved.",
+                    &[&DRAFT_DAYS],
+                ),
+            });
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 let save = Button::new(RichText::new(tr("Save")).color(t.paper)).fill(t.accent);

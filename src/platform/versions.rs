@@ -10,6 +10,8 @@ const EXTENSION: &str = "coretan";
 const MOST: usize = 60;
 const LARGEST: u64 = 64 * 1024 * 1024;
 const DAY: u64 = 24 * 60 * 60;
+/// Selama ini diagram yang nggak pernah disimpan masih bisa diambil lagi.
+pub const DRAFT_DAYS: u64 = 30;
 
 /// Kenapa versinya disimpan.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,6 +59,11 @@ impl Version {
         Some(Self { file, when, why })
     }
 
+    /// Riwayat tempatnya disimpan.
+    pub fn key(&self) -> Option<String> {
+        Some(self.file.parent()?.file_name()?.to_str()?.to_owned())
+    }
+
     pub fn read(&self) -> Option<Doc> {
         Doc::from_json(&fs::read_to_string(&self.file).ok()?).ok()
     }
@@ -95,6 +102,23 @@ impl Versions {
         let mut all: Vec<Version> = files.filter_map(|f| Version::from_file(f.path())).collect();
         all.sort_by_key(|v| std::cmp::Reverse(v.when));
         all
+    }
+
+    /// Versi terakhir tiap dokumen yang belum pernah disimpan, terbaru di depan.
+    pub fn drafts(&self) -> Vec<Version> {
+        let dirs = fs::read_dir(&self.dir).into_iter().flatten().flatten();
+        let names = dirs.filter_map(|d| d.file_name().into_string().ok());
+        let mut all: Vec<Version> = names
+            .filter(|n| n.starts_with("draft-"))
+            .filter_map(|n| self.list(&n).into_iter().next())
+            .collect();
+        all.sort_by_key(|v| std::cmp::Reverse(v.when));
+        all
+    }
+
+    /// Buang seluruh riwayat satu dokumen.
+    pub fn remove(&self, key: &str) -> io::Result<()> {
+        fs::remove_dir_all(self.dir.join(key))
     }
 
     /// Return false kalau isinya kosong atau sama dengan versi terakhir.
@@ -153,13 +177,13 @@ impl Versions {
         let _ = fs::remove_dir(self.dir.join(from));
     }
 
-    /// Buang riwayat yang sudah lama nggak disentuh: 30 hari kalau filenya nggak pernah
+    /// Buang riwayat yang sudah lama nggak disentuh: `DRAFT_DAYS` kalau nggak pernah
     /// disimpan, setahun untuk yang lain.
     pub fn sweep(&self) {
         for entry in fs::read_dir(&self.dir).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             let days = match name.split_once('-') {
-                Some(("draft", _)) => 30,
+                Some(("draft", _)) => DRAFT_DAYS,
                 Some(("file", _)) => 365,
                 _ => continue,
             };
