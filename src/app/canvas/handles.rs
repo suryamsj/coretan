@@ -23,6 +23,12 @@ impl Canvas {
         ed.editing.is_none() && ed.selected().any(|e| e.connector().is_none())
     }
 
+    /// Tinggi Gantt chart mengikuti jumlah pekerjaannya, jadi cuma lebarnya yang bisa ditarik.
+    pub fn handles(&self, ed: &Editor) -> impl Iterator<Item = Vec2> + use<> {
+        let flat = ed.single().is_some_and(Element::is_gantt);
+        HANDLES.into_iter().filter(move |h| !flat || h.y == 0.0)
+    }
+
     pub fn handle_pos(&self, ed: &Editor, h: Vec2) -> Option<Pos2> {
         let (r, angle) = ed.frame()?;
         let r = ed.view().rect(r).expand(5.0);
@@ -35,7 +41,7 @@ impl Canvas {
             return None;
         }
         // Kotak auto layout dan swimlane selalu tegak.
-        if ed.single().is_some_and(|e| e.stack.is_some() || e.is_pool()) {
+        if ed.single().is_some_and(Element::upright) {
             return None;
         }
         let (_, angle) = ed.frame()?;
@@ -46,7 +52,7 @@ impl Canvas {
         if !self.resizable(ed) || ed.tool != Tool::Select {
             return None;
         }
-        HANDLES.into_iter().find(|h| self.handle_pos(ed, *h).is_some_and(|q| q.distance(screen) < 8.0))
+        self.handles(ed).find(|h| self.handle_pos(ed, *h).is_some_and(|q| q.distance(screen) < 8.0))
     }
 
     /// Titik "+" di luar tiap sisi untuk bikin sambungan cepat.

@@ -1,6 +1,7 @@
 //! Elemen jadi primitif gambar, lalu dilukis ke layar.
 pub mod color;
 pub mod fonts;
+mod gantt;
 pub mod paint;
 mod rough;
 pub mod scene;

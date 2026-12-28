@@ -15,6 +15,8 @@ pub enum Part {
     End,
     /// Nama lajur swimlane.
     Lane(usize),
+    /// Nama pekerjaan di Gantt chart.
+    Task(usize),
 }
 
 impl Part {
@@ -26,6 +28,7 @@ impl Part {
             Part::Start => c.ends[0],
             Part::End => c.ends[1],
             Part::Lane(i) => c.elem.lane_head(i).unwrap_or(Rect::NOTHING),
+            Part::Task(i) => c.elem.task_name(i).unwrap_or(Rect::NOTHING),
         }
     }
 
@@ -35,6 +38,7 @@ impl Part {
             Part::Start => Some(&mut e.connector_mut()?.ends[0]),
             Part::End => Some(&mut e.connector_mut()?.ends[1]),
             Part::Lane(i) => Some(&mut e.lanes.as_mut()?.list.get_mut(i)?.name),
+            Part::Task(i) => Some(&mut e.gantt.as_mut()?.tasks.get_mut(i)?.name),
         }
     }
 }
@@ -68,6 +72,13 @@ impl Editor {
         let (Some(c), Some(e)) = (self.scene.get(id), self.get(id)) else { return Part::Label };
         if let Some((i, true)) = e.lane_at(p) {
             return Part::Lane(i);
+        }
+        if let Some(i) = e
+            .gantt
+            .as_ref()
+            .and_then(|g| (0..g.tasks.len()).find(|i| e.task_rect(*i).is_some_and(|r| r.contains(p))))
+        {
+            return Part::Task(i);
         }
         if e.connector().is_none() || c.label.contains(p) {
             return Part::Label;

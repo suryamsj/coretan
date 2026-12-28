@@ -17,6 +17,7 @@ macro_rules! labeled_enum {
 pub mod brand;
 mod document;
 mod element;
+mod gantt;
 pub mod geometry;
 pub mod images;
 mod lanes;
@@ -31,6 +32,7 @@ mod table;
 
 pub use document::*;
 pub use element::*;
+pub use gantt::*;
 pub use lanes::*;
 pub use relation::*;
 pub use reveal::*;

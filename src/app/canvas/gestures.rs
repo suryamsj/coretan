@@ -36,6 +36,16 @@ pub enum Drag {
         start: Pos2,
         orig: Vec<Element>,
     },
+    /// Geser batang pekerjaan `ix` di Gantt chart; `edge` = tarik ujungnya, jadi lamanya yang berubah.
+    Task {
+        id: Id,
+        ix: usize,
+        edge: bool,
+        start: Pos2,
+        /// Lebar satu hari waktu mulai digeser; skalanya bisa berubah di tengah jalan.
+        day: f32,
+        orig: Gantt,
+    },
     Marquee {
         start: Pos2,
         base: Vec<Id>,
@@ -254,6 +264,20 @@ impl Canvas {
                 if let Some(size) = size {
                     let size = if ed.snap { (size / GRID).round() * GRID } else { size };
                     ed.page_mut().size_lane(*id, *ix, size);
+                }
+            }
+            Drag::Task { id, ix, edge, start, day, orig } => {
+                let by = ((p.x - start.x) / *day).round() as i32;
+                if let Some(g) = ed.page_mut().gantt_mut(*id) {
+                    *g = orig.clone();
+                    let t = &mut g.tasks[*ix];
+                    if *edge {
+                        t.days = t.days.saturating_add_signed(by).clamp(1, MAX_DAYS);
+                    } else if by != 0 {
+                        // Digeser sendiri berarti nggak lagi menunggu yang lain.
+                        t.start = t.start.plus(by);
+                        t.after = None;
+                    }
                 }
             }
             Drag::Quick { from, side, start } => {

@@ -70,6 +70,7 @@ shapes! {
     Image: "Image", None, (160, 80), basic::image;
 
     Pool: "Swimlane", Some(Flowchart), (720, 360), flowchart::pool;
+    Gantt: "Gantt chart", Some(Flowchart), (720, 220), basic::rect;
     Terminator: "Start / end", Some(Flowchart), (160, 60), flowchart::terminator;
     Diamond: "Decision", Some(Flowchart), (160, 120), flowchart::decision;
     Parallelogram: "Input / output", Some(Flowchart), (160, 80), flowchart::input_output;

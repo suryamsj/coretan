@@ -19,7 +19,7 @@ pub use viewport::GRID;
 use crate::domain::images::{self, Blob};
 use crate::domain::sim::Role;
 use crate::domain::*;
-use crate::lang::trf;
+use crate::lang::{Lang, current, tr, trf};
 use crate::render::{Scene, View};
 pub use arrange::Edit;
 use egui::{Pos2, Rect, Vec2, vec2};
@@ -158,6 +158,13 @@ impl Editor {
             }
             // Yang sudah ada di tempat itu langsung jadi isinya.
             self.elems_mut().rotate_right(1);
+        }
+        if shape == ShapeKind::Gantt
+            && let Some(e) = self.get_mut(id)
+        {
+            let names = [tr("Plan"), tr("Build"), tr("Launch")];
+            e.gantt = Some(Gantt::sample(names, current() == Lang::Indonesian));
+            e.style.font_size = e.style.font_size.min(16.0);
         }
         id
     }

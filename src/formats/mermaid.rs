@@ -32,6 +32,9 @@ fn rect(e: &Element) -> Rect {
 
 /// `None` kalau nggak ada shape sama sekali.
 pub fn write(elems: &[Element]) -> Option<Written> {
+    if let Some(w) = gantt(elems) {
+        return Some(w);
+    }
     let elems = &lanes_as_boxes(elems);
     let mut page = Page { shapes: vec![], texts: vec![], links: vec![], loose: vec![], skipped: 0 };
     let bound = |b: Option<Bind>| b.map(|b| b.id).filter(|id| elems.iter().any(|e| e.id == *id));
@@ -66,6 +69,40 @@ pub fn write(elems: &[Element]) -> Option<Written> {
     } else {
         Some(flowchart(page))
     }
+}
+
+/// Cuma kalau nggak ada diagram lain di situ, karena satu teks Mermaid cuma memuat satu diagram.
+fn gantt(elems: &[Element]) -> Option<Written> {
+    let shapes = || elems.iter().filter(|e| e.shape().is_some() && !e.is_text());
+    let e = shapes().next().filter(|e| e.is_gantt() && shapes().count() == 1)?;
+    let g = e.gantt.as_ref()?;
+    // Titik dua memisahkan nama dan jadwalnya; titik koma dan pagar mengakhiri baris.
+    let clean = |s: &str| s.replace([':', ';', '#', '\n'], " ").trim().to_owned();
+    let mut out = String::from("gantt\n");
+    if !e.text.trim().is_empty() {
+        let _ = writeln!(out, "    title {}", clean(&e.text));
+    }
+    out += "    dateFormat YYYY-MM-DD\n";
+    if g.workdays {
+        out += "    excludes weekends\n";
+    }
+    for (i, t) in g.tasks.iter().enumerate() {
+        let name = Some(clean(&t.name)).filter(|n| !n.is_empty()).unwrap_or_else(|| "-".into());
+        if t.section {
+            let _ = writeln!(out, "    section {name}");
+            continue;
+        }
+        let tags = [
+            (t.critical, "crit, "),
+            (t.done >= 100, "done, "),
+            ((1..100).contains(&t.done), "active, "),
+            (t.days == 0, "milestone, "),
+        ];
+        let tags: String = tags.iter().filter(|t| t.0).map(|t| t.1).collect();
+        let start = t.after.map_or(t.start.to_string(), |a| format!("after t{}", a + 1));
+        let _ = writeln!(out, "    {name} :{tags}t{}, {start}, {}d", i + 1, t.days);
+    }
+    Some(Written { text: out, skipped: elems.len() - 1 })
 }
 
 /// Mermaid nggak kenal swimlane, jadi tiap lajur yang ada isinya ditulis sebagai kotak pengelompok.

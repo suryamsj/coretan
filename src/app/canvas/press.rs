@@ -67,7 +67,8 @@ impl Canvas {
     fn press_select(&mut self, ed: &mut Editor, screen: Pos2, p: Pos2, m: Modifiers) {
         let grabbed = connector_handle(ed, screen)
             .or_else(|| self.shape_handle(ed, screen, p))
-            .or_else(|| lane_handle(ed, p));
+            .or_else(|| lane_handle(ed, p))
+            .or_else(|| task_handle(ed, p));
         if let Some(drag) = grabbed {
             self.drag = drag;
             return;
@@ -132,6 +133,20 @@ fn lane_handle(ed: &Editor, p: Pos2) -> Option<Drag> {
 pub fn lane_border(ed: &Editor, p: Pos2) -> Option<(Id, usize)> {
     let e = ed.single().filter(|_| ed.tool == Tool::Select)?;
     Some((e.id, e.lane_border(p, 5.0 / ed.view().zoom)?))
+}
+
+/// Batang pekerjaan di Gantt chart yang lagi dipilih.
+fn task_handle(ed: &Editor, p: Pos2) -> Option<Drag> {
+    let (id, ix, edge) = task_at(ed, p)?;
+    let e = ed.get(id)?;
+    let day = e.day_width()?;
+    Some(Drag::Task { id, ix, edge, start: p, day, orig: e.gantt.clone()? })
+}
+
+pub fn task_at(ed: &Editor, p: Pos2) -> Option<(Id, usize, bool)> {
+    let e = ed.single().filter(|_| ed.tool == Tool::Select)?;
+    let (ix, edge) = e.task_at(p, 6.0 / ed.view().zoom)?;
+    Some((e.id, ix, edge))
 }
 
 /// Ujung atau titik belok konektor terpilih yang ada di bawah kursor.

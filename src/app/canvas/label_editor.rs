@@ -19,10 +19,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
     };
     let strip = match edit.part {
         Part::Lane(i) => e.lane_head(i),
-        _ => e.pool_title(),
+        Part::Task(i) => e.task_name(i),
+        _ => e.pool_title().or(e.gantt_title()),
     };
     let (area, halign) = match &e.kind {
-        Kind::Shape { shape: ShapeKind::Pool, rect, .. } => {
+        Kind::Shape { shape: ShapeKind::Pool | ShapeKind::Gantt, rect, .. } => {
             // Selalu mendatar supaya enak diketik, walau hasilnya nanti ditulis ke atas.
             let r = strip.unwrap_or(Rect::from_min_size(rect.min, vec2(rect.width(), 30.0)));
             let size = size(f32::INFINITY) + vec2(e.style.font_size * 2.0, 0.0);
@@ -59,7 +60,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
     };
     let r = v.rect(area);
     // Tab: selesai mengetik, lanjut ke shape berikutnya.
-    let grows = e.shape().is_some() && !e.is_text() && !e.is_lifeline() && !e.is_pool();
+    let grows = e.shape().is_some() && !e.is_text() && !e.is_lifeline() && !e.is_pool() && !e.is_gantt();
     let tab = grows.then(|| {
         ui.input_mut(|i| {
             let sibling = i.consume_key(Modifiers::SHIFT, Key::Tab);
@@ -68,7 +69,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
     });
     let tab = tab.flatten();
     edit.rect = r;
-    if e.is_pool() {
+    if e.is_pool() || e.is_gantt() {
         ui.painter_at(ed.canvas).rect_filled(r.expand(4.0), 4.0, themed([232, 236, 240], dark));
     }
     let id = egui::Id::unique("coretan-edit");
@@ -95,6 +96,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
         Part::Start => "Start label",
         Part::End => "End label",
         Part::Lane(_) => "Lane name",
+        Part::Task(_) => "Task name",
     };
     name(ui, id, label);
     if edit.focus {

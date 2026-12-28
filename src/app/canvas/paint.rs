@@ -146,7 +146,7 @@ impl Canvas {
             if ed.frame().is_some() {
                 let at = |h: Vec2| self.handle_pos(ed, h).unwrap();
                 p.add(Shape::closed_line([0, 2, 4, 6].map(|i| at(HANDLES[i])).to_vec(), thin));
-                for h in HANDLES {
+                for h in self.handles(ed) {
                     p.rect(
                         Rect::from_center_size(at(h), Vec2::splat(7.0)),
                         2.0,

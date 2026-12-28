@@ -1,5 +1,6 @@
 //! Element jadi daftar primitif gambar. Dipakai bareng oleh kanvas dan export,
 //! jadi hasil export selalu sama persis dengan yang di layar.
+use super::gantt::gantt_prims;
 use super::rough::{Rng, hachure, stroke_path};
 use super::text::{layout, text_prims};
 use crate::domain::brand::Brand;
@@ -55,7 +56,7 @@ pub enum Prim {
 }
 
 impl Prim {
-    fn fill(pts: Vec<Pos2>, paint: Paint) -> Self {
+    pub fn fill(pts: Vec<Pos2>, paint: Paint) -> Self {
         Prim::Fill { tris: geometry::triangulate(&pts), pts, paint }
     }
 }
@@ -148,11 +149,14 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
             if e.is_pool() {
                 paths.truncate(1);
                 lane_heads(&mut out, &mut rng, e);
-            } else {
+            } else if !e.is_gantt() {
                 fill_shape(&mut out, &mut rng, st, &paths);
             }
             if let Some(key) = &e.image {
                 out.push(Prim::Image { key: key.clone(), rect: *rect });
+            }
+            if e.is_gantt() {
+                gantt_prims(ctx, &mut out, &mut rng, e);
             }
             for p in &paths {
                 stroke_path(&mut out, &mut rng, st, p);
@@ -167,6 +171,7 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
             if !e.text.is_empty() {
                 label = match shape {
                     ShapeKind::Pool => e.pool_title().unwrap_or(Rect::NOTHING),
+                    ShapeKind::Gantt => e.gantt_title().unwrap_or(Rect::NOTHING),
                     _ if e.stack.is_some() => {
                         text_prims(ctx, &mut out, st, &e.text, area, Align2::LEFT_TOP, area.width())
                     }
@@ -486,12 +491,12 @@ pub fn table_size(ctx: &Context, e: &Element) -> Vec2 {
     vec2(w.min(480.0), title_height(st) + body)
 }
 
-fn text_width(ctx: &Context, st: &Style, s: &str) -> f32 {
+pub fn text_width(ctx: &Context, st: &Style, s: &str) -> f32 {
     if s.is_empty() { 0.0 } else { layout(ctx, st, s, f32::INFINITY).size().x }
 }
 
 /// Potong supaya muat di `width`.
-fn elided<'a>(ctx: &Context, st: &Style, s: &'a str, width: f32) -> std::borrow::Cow<'a, str> {
+pub fn elided<'a>(ctx: &Context, st: &Style, s: &'a str, width: f32) -> std::borrow::Cow<'a, str> {
     if text_width(ctx, st, s) <= width {
         return s.into();
     }

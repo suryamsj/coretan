@@ -44,6 +44,7 @@ pub const ALL: &[Template] = &[
     Template { name: "Business process", topic: Topic::Work, build: work::process },
     Template { name: "System architecture", topic: Topic::Work, build: work::architecture },
     Template { name: "Project timeline", topic: Topic::Work, build: work::timeline },
+    Template { name: "Gantt chart", topic: Topic::Work, build: work::gantt },
     Template { name: "Simple web app", topic: Topic::System, build: system::web_app },
     Template { name: "Online store", topic: Topic::System, build: system::online_store },
     Template { name: "Mobile app", topic: Topic::System, build: system::mobile_app },

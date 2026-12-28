@@ -8,7 +8,7 @@ fn ok(s: &str) -> Diagram {
     match text::read(s) {
         Some(Ok(p)) => match p.body {
             Body::Graph(d) => d,
-            Body::Sequence(_) => panic!("ini sequence diagram"),
+            _ => panic!("bukan diagram biasa"),
         },
         Some(Err(e)) => panic!("{e}\n{s}"),
         None => panic!("nggak dikenali: {s}"),
@@ -126,7 +126,7 @@ fn sql_tables_keys_and_relations() {
 #[test]
 fn errors_name_the_line_and_plain_text_is_left_alone() {
     assert!(err("flowchart TD\nA --> B\nA --> [").contains("Line 3"));
-    assert!(err("gantt\ntitle A").contains("gantt"));
+    assert!(err("journey\ntitle A").contains("journey"));
     assert!(err("sequenceDiagram\nA->>B: hi\napa ini").contains("Line 3"));
     assert!(err("classDiagram\nA <|-- B\nclass").contains("Line 3"));
     assert!(err("mindmap\n a\n b").contains("one root"));

@@ -348,6 +348,11 @@ impl App {
         {
             ui.push_id(e.id, |ui| self.lanes_form(ui, e, t));
         }
+        if let [e] = &sel[..]
+            && e.is_gantt()
+        {
+            ui.push_id(e.id, |ui| self.gantt_form(ui, e, t));
+        }
         if !sel.is_empty() && sel.iter().all(|e| e.connector().is_some()) {
             self.relation_row(ui, &sel[0], t);
         }
@@ -477,7 +482,7 @@ impl App {
     }
 
     fn rotation(&mut self, ui: &mut Ui, sel: &[Element], t: &Theme) {
-        if sel.iter().all(|e| e.connector().is_some() || e.stack.is_some() || e.is_pool()) {
+        if sel.iter().all(|e| e.connector().is_some() || e.upright()) {
             return;
         }
         let now = if let [e] = sel { e.angle.to_degrees() } else { 0.0 };

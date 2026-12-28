@@ -1,5 +1,6 @@
 //! Panel yang mengambang di atas kanvas.
 mod columns;
+mod gantt;
 mod inspector;
 mod lanes;
 mod menu_button;

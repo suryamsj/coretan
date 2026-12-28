@@ -5,6 +5,7 @@ mod diagrams;
 mod ends;
 mod files;
 mod find;
+mod gantt;
 mod geometry;
 mod import;
 mod interface;

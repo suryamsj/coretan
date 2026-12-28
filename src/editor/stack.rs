@@ -11,6 +11,7 @@ impl Editor {
     pub fn settle(&mut self, held: &[Id]) {
         self.doc.pages.iter_mut().for_each(|p| {
             p.settle_pools();
+            p.settle_charts();
             p.settle(held);
         });
     }

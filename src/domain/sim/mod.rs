@@ -178,7 +178,7 @@ impl Sim {
     pub fn of(e: &Element) -> Option<Sim> {
         let (kind, _) = e.shape()?;
         use ShapeKind::*;
-        if matches!(kind, Text | Image | Lifeline | Note | Pool) {
+        if matches!(kind, Text | Image | Lifeline | Note | Pool | Gantt) {
             return None;
         }
         Some(Self::known(e).unwrap_or(Role::Service.defaults()))
