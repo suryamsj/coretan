@@ -1,8 +1,10 @@
 //! Simulasi beban: peran tiap komponen, jaringan yang dibaca dari diagram, dan mesinnya.
+mod compare;
 mod engine;
 mod limit;
 mod meter;
 
+pub use compare::{Figures, MEASURED, Verdict, judge, measure};
 pub use engine::{Engine, Level, NodeState};
 pub use limit::{HIGHEST, Limit, limit};
 pub use meter::Stats;

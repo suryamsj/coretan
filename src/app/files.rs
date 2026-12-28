@@ -98,6 +98,7 @@ impl App {
         self.editor.load(doc, saved);
         self.canvas = Canvas::default();
         self.textures.clear();
+        self.saved_design = None;
         self.session.path = path;
         self.session.suggested = None;
     }
@@ -257,7 +258,7 @@ impl App {
         self.save_export(kind, ext, data);
     }
 
-    fn save_export(&mut self, kind: &str, ext: &str, data: Result<Vec<u8>, String>) {
+    pub fn save_export(&mut self, kind: &str, ext: &str, data: Result<Vec<u8>, String>) {
         match data {
             Ok(b) => self.save_export_as(kind, ext, b, |name| trf("Exported {}", &[&name])),
             Err(e) => self.notify(e),

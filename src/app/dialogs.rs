@@ -1,4 +1,5 @@
 //! Dialog, pesan singkat, dan bayangan shape yang lagi diseret.
+use super::compare::Compare;
 use super::gallery::Gallery;
 use super::text_box::TextBox;
 use super::{App, Tab};
@@ -20,6 +21,7 @@ pub enum Dialog {
     FromText(TextBox),
     /// Penjelasan simulasi.
     Simulation,
+    Compare(Compare),
     /// Nama yang lagi diketik.
     SaveTemplate(String),
 }
@@ -47,6 +49,7 @@ impl App {
             Some(Dialog::Settings(tab)) => self.settings(ctx, t, tab),
             Some(Dialog::Templates(g)) => self.gallery(ctx, t, g),
             Some(Dialog::SaveTemplate(s)) => self.save_template_dialog(ctx, t, s),
+            Some(Dialog::Compare(c)) => self.compare_dialog(ctx, t, c),
             Some(Dialog::Simulation) => self.simulation_help(ctx, t),
             Some(Dialog::FromText(b)) => self.text_box(ctx, t, b),
             None => {}

@@ -1,6 +1,7 @@
 //! Merangkai editor, kanvas, panel, file, dan menu jadi satu aplikasi.
 pub mod canvas;
 mod commands;
+mod compare;
 mod dialogs;
 mod files;
 mod find;
@@ -9,10 +10,13 @@ mod input;
 mod panels;
 mod present;
 mod preview;
+mod report;
 mod settings;
 mod simulate;
 mod text_box;
 
+#[cfg(test)]
+pub use compare::{Compare, Pick};
 pub use dialogs::Dialog;
 pub use files::{Pending, Session};
 #[cfg(test)]
@@ -50,6 +54,8 @@ pub struct App {
     pub show: Option<present::Show>,
     /// Simulasi beban yang lagi jalan.
     pub sim: Option<simulate::Run>,
+    /// Rancangan sistem yang disimpan untuk dibandingkan.
+    pub saved_design: Option<compare::Saved>,
     /// `None` = tampilkan menu di dalam jendela.
     pub menu: Option<NativeMenu>,
     /// Klik menu native, dijalankan di awal frame berikutnya.
@@ -125,6 +131,7 @@ impl App {
             library: None,
             show: None,
             sim: None,
+            saved_design: None,
             menu: None,
             queue: vec![],
             panel_focus: false,

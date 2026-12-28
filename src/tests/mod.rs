@@ -1,6 +1,7 @@
 //! Tes lewat aplikasi utuh tanpa jendela, plus alat bantunya.
 mod architecture;
 mod canvas;
+mod compare;
 mod diagrams;
 mod ends;
 mod files;
