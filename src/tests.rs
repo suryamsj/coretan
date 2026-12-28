@@ -384,7 +384,7 @@ pub fn demo() -> Doc {
         n += 1;
         let mut style = Style::default();
         f(&mut style);
-        v.push(Element { id: n, seed: n * 7919, group: None, style, text: text.into(), angle: 0.0, kind });
+        v.push(Element { id: n, seed: n * 7919, group: None, style, text: text.into(), angle: 0.0, image: None, kind });
         n
     };
     let s = |shape, x: f32, y: f32, w: f32, h: f32| Kind::Shape {
@@ -429,7 +429,7 @@ pub fn demo() -> Doc {
         "",
         &|s| s.stroke = [33, 85, 214],
     );
-    Doc { coretan: FORMAT_VERSION, pages: vec![Page { name: "Checkout".into(), elements: v }] }
+    Doc { coretan: FORMAT_VERSION, pages: vec![Page { name: "Checkout".into(), elements: v }], ..Doc::default() }
 }
 
 fn shot(h: &mut H, name: &str) {
@@ -536,4 +536,84 @@ fn screenshot_rotation() {
     shot(&mut h, "rotated.png");
     let png = h.state().render_png(false, true).unwrap();
     std::fs::write(shots().join("rotated-export.png"), png).unwrap();
+}
+
+/// Empat warna per kuadran, jadi arah dan rotasinya bisa dicek dari piksel.
+fn quad_png(w: u32, h: u32) -> Vec<u8> {
+    let img = image::RgbaImage::from_fn(w, h, |x, y| {
+        image::Rgba(match (x < w / 2, y < h / 2) {
+            (true, true) => [255, 0, 0, 255],
+            (false, true) => [0, 255, 0, 255],
+            (true, false) => [0, 0, 255, 255],
+            _ => [255, 255, 0, 255],
+        })
+    });
+    crate::images::encode_png(&img.into()).unwrap()
+}
+
+#[test]
+fn image_roundtrip_rotation_and_export() {
+    let mut h = harness(Doc::default());
+    let id = h.state_mut().add_image(&quad_png(200, 100), pos2(0.0, 0.0)).unwrap();
+    h.state_mut().rotate_selection(std::f32::consts::FRAC_PI_2);
+    h.run_steps(3);
+
+    // Diputar 90 derajat searah jarum jam: kuadran kiri-atas jadi biru, kanan-atas merah.
+    let png = h.state().render_png(false, true).unwrap();
+    let out = image::load_from_memory(&png).unwrap().to_rgba8();
+    let (w, hh) = out.dimensions();
+    let px = |x: f32, y: f32| out.get_pixel((w as f32 * x) as u32, (hh as f32 * y) as u32).0;
+    assert_eq!(px(0.35, 0.3), [0, 0, 255, 255]);
+    assert_eq!(px(0.65, 0.3), [255, 0, 0, 255]);
+
+    // Di layar harus sama.
+    h.state_mut().selection.clear();
+    h.run_steps(2);
+    let scr = h.render().unwrap();
+    let ppp = scr.width() as f32 / 1280.0;
+    let at = |h: &H, p| {
+        let q = at(h, p) * ppp;
+        scr.get_pixel(q.x as u32, q.y as u32).0
+    };
+    assert_eq!(at(&h, pos2(-25.0, -50.0)), [0, 0, 255, 255]);
+    assert_eq!(at(&h, pos2(25.0, -50.0)), [255, 0, 0, 255]);
+
+    let doc = h.state().doc.clone();
+    assert_eq!(Doc::from_json(&doc.to_json()).unwrap(), doc);
+    h.state_mut().delete(&[id]);
+    assert!(h.state().doc.pruned().images.is_empty() && !h.state().doc.images.is_empty());
+}
+
+#[test]
+fn image_copy_paste_into_another_document() {
+    let mut h = harness(Doc::default());
+    h.state_mut().add_image(&quad_png(40, 40), pos2(0.0, 0.0)).unwrap();
+    h.step();
+    h.event(Event::Copy);
+    h.step();
+    let text = h.output().platform_output.commands.iter().find_map(|c| match c {
+        egui::OutputCommand::CopyText(t) => Some(t.clone()),
+        _ => None,
+    });
+    let mut other = harness(Doc::default());
+    other.event(Event::Paste(text.unwrap()));
+    other.run_steps(2);
+    assert_eq!(other.state().elems().len(), 1);
+    assert_eq!(other.state().doc.images, h.state().doc.images);
+}
+
+#[test]
+fn clipboard_svg_and_broken_images() {
+    let mut h = harness(Doc::default());
+    let img = egui::ColorImage::filled([30, 20], egui::Color32::RED);
+    h.event(Event::PasteImage(std::sync::Arc::new(img)));
+    h.run_steps(2);
+    assert_eq!(h.state().elems()[0].shape().unwrap().1.size(), vec2(30.0, 20.0));
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30"><rect width="60" height="30"/></svg>"#;
+    h.state_mut().add_image(svg, Pos2::ZERO).unwrap();
+    assert_eq!(h.state().elems()[1].shape().unwrap().1.size(), vec2(60.0, 30.0));
+    assert!(h.state_mut().add_image(b"bukan gambar", Pos2::ZERO).is_err());
+    let png = quad_png(50, 50);
+    assert!(h.state_mut().add_image(&png[..80], Pos2::ZERO).is_err());
+    assert_eq!(h.state().elems().len(), 2);
 }

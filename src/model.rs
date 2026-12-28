@@ -1,5 +1,6 @@
 //! Model dokumen: semua yang disimpan ke file `.coretan`.
 use crate::geom::Geo;
+use crate::images::{self, Images};
 use egui::{Pos2, Rect, Vec2, emath::Rot2};
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +24,7 @@ labeled_enum!(ShapeKind {
     Parallelogram => "Input / output", Hexagon => "Preparation", Process => "Subprocess", Document => "Document",
     Cylinder => "Database", Queue => "Queue", Cloud => "Cloud", Actor => "Actor",
     Card => "Table / class", Note => "Note", Triangle => "Triangle", Text => "Text",
+    Image => "Image",
 });
 labeled_enum!(FillStyle { Solid => "Solid", Hachure => "Hachure", Cross => "Cross" });
 labeled_enum!(Dash { Solid => "Solid", Dashed => "Dashed", Dotted => "Dotted" });
@@ -144,6 +146,9 @@ pub struct Element {
     /// Rotasi shape dalam radian, searah jarum jam, berporos di tengah `rect`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub angle: f32,
+    /// Kunci ke `Doc::images`, untuk `ShapeKind::Image`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     pub kind: Kind,
 }
 
@@ -243,17 +248,28 @@ pub const FORMAT_VERSION: u32 = 2;
 pub struct Doc {
     pub coretan: u32,
     pub pages: Vec<Page>,
+    #[serde(default, with = "images::as_base64", skip_serializing_if = "Images::is_empty")]
+    pub images: Images,
 }
 
 impl Default for Doc {
     fn default() -> Self {
-        Self { coretan: FORMAT_VERSION, pages: vec![Page { name: "Page 1".into(), elements: vec![] }] }
+        Self { coretan: FORMAT_VERSION, pages: vec![Page { name: "Page 1".into(), elements: vec![] }], images: Images::new() }
     }
 }
 
 impl Doc {
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("model selalu bisa diserialisasi")
+    }
+
+    /// Salinan tanpa gambar yang sudah nggak dipakai elemen mana pun.
+    pub fn pruned(&self) -> Self {
+        let mut d = self.clone();
+        let used: std::collections::HashSet<&String> =
+            self.pages.iter().flat_map(|p| &p.elements).filter_map(|e| e.image.as_ref()).collect();
+        d.images.retain(|k, _| used.contains(k));
+        d
     }
 
     pub fn from_json(s: &str) -> Result<Self, String> {

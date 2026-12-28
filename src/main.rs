@@ -4,6 +4,7 @@ mod app;
 mod export;
 mod fonts;
 mod geom;
+mod images;
 mod model;
 mod scene;
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! Export SVG (teks tetap teks) dan PNG (SVG yang sama dirender resvg).
 use crate::fonts::Fonts;
+use crate::images::{Images, data_url};
 use crate::model::{Element, Font, Rgb};
 use crate::scene::{Paint, Prim, Scene};
 use egui::{Pos2, Rect};
@@ -71,7 +72,7 @@ impl Exporter {
     }
 
     /// `None` kalau nggak ada yang bisa diexport.
-    pub fn svg(&self, elems: &[&Element], scene: &Scene, opt: &Options) -> Option<(String, Rect)> {
+    pub fn svg(&self, elems: &[&Element], scene: &Scene, images: &Images, opt: &Options) -> Option<(String, Rect)> {
         let r = elems
             .iter()
             .filter_map(|e| Some(scene.get(e.id)?.bounds.expand(e.style.width + 6.0)))
@@ -106,6 +107,14 @@ impl Exporter {
                         };
                         writeln!(s, "<path d=\"{}\" fill=\"{fill}\"/>", d(pts, true))
                     }
+                    Prim::Image { key, rect } => match images.get(key) {
+                        Some(b) => writeln!(
+                            s,
+                            "<image{turn} x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" preserveAspectRatio=\"none\" href=\"{}\"/>",
+                            rect.min.x, rect.min.y, rect.width(), rect.height(), data_url(b)
+                        ),
+                        None => Ok(()),
+                    },
                     Prim::Stroke { pts, closed, width, color } => writeln!(
                         s,
                         "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{width:.2}\"/>",

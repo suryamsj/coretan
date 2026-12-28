@@ -1,6 +1,7 @@
 //! Element -> daftar primitif gambar. Dipakai bareng oleh kanvas egui dan export SVG,
 //! jadi hasil export selalu sama persis dengan yang di layar.
 use crate::geom::{self, Geo, Path};
+use crate::images::Textures;
 use crate::model::*;
 use egui::epaint::{Mesh, PathShape, PathStroke, TextShape};
 use egui::text::LayoutJob;
@@ -18,6 +19,8 @@ pub enum Paint {
 
 pub enum Prim {
     Fill { pts: Vec<Pos2>, tris: Vec<u32>, paint: Paint },
+    /// `rect` belum diputar; rotasinya ikut `Cached::rot`.
+    Image { key: String, rect: Rect },
     Stroke { pts: Vec<Pos2>, closed: bool, width: f32, color: Rgb },
     /// `x` adalah kiri atau tengah baris, tergantung `center`.
     Text { line: String, x: f32, top: f32, baseline: f32, center: bool, size: f32, font: Font, color: Rgb },
@@ -276,6 +279,9 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target) -> Cached {
                     }
                 }
             }
+            if let Some(key) = &e.image {
+                out.push(Prim::Image { key: key.clone(), rect: *rect });
+            }
             for p in &paths {
                 stroke_path(&mut out, &mut rng, st, p);
             }
@@ -296,7 +302,7 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target) -> Cached {
                         text_prims(ctx, &mut out, st, body, body_area, Align2::LEFT_TOP, body_area.width());
                         *rect
                     }
-                    ShapeKind::Actor => {
+                    ShapeKind::Actor | ShapeKind::Image => {
                         text_prims(ctx, &mut out, st, &e.text, area, Align2::CENTER_TOP, area.width())
                     }
                     _ => text_prims(ctx, &mut out, st, &e.text, area, Align2::CENTER_CENTER, area.width()),
@@ -418,8 +424,8 @@ impl View {
     }
 }
 
-pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_text: bool, fade: f32) {
-    let alpha = c.elem.style.opacity * fade;
+pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_text: bool, tex: &Textures) {
+    let alpha = c.elem.style.opacity;
     let col = |rgb: Rgb| themed(rgb, dark).gamma_multiply(alpha);
     for prim in &c.prims {
         match prim {
@@ -434,6 +440,26 @@ pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_
                 }
                 m.indices = tris.clone();
                 p.add(Shape::mesh(m));
+            }
+            Prim::Image { rect, key } => {
+                let g = Geo { kind: ShapeKind::Image, rect: *rect, angle: c.rot.0 };
+                let pts: Vec<Pos2> = g.outline().iter().map(|q| v.to_screen(*q)).collect();
+                if let Some(t) = tex.get(key) {
+                    let mut m = Mesh::with_texture(t.id());
+                    let uv = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+                    for (pos, uv) in pts.into_iter().zip(uv) {
+                        let color = Color32::WHITE.gamma_multiply(alpha);
+                        m.vertices.push(egui::epaint::Vertex { pos, uv: uv.into(), color });
+                    }
+                    m.indices = vec![0, 1, 2, 0, 2, 3];
+                    p.add(Shape::mesh(m));
+                } else {
+                    // Gambar rusak atau hilang: kotak silang, jangan diam-diam kosong.
+                    let s = egui::Stroke::new(1.0, col([134, 142, 150]));
+                    p.line_segment([pts[0], pts[2]], s);
+                    p.line_segment([pts[1], pts[3]], s);
+                    p.add(Shape::closed_line(pts, s));
+                }
             }
             Prim::Stroke { pts, closed, width, color } => {
                 p.add(PathShape {

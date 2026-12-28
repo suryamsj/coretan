@@ -39,7 +39,7 @@ pub fn outline(kind: ShapeKind, r: Rect) -> Vec<Pos2> {
     let at = |x: f32, y: f32| pos2(r.min.x + w * x, r.min.y + h * y);
     let mut v = vec![];
     match kind {
-        ShapeKind::Rect | ShapeKind::Process | ShapeKind::Actor | ShapeKind::Text => {
+        ShapeKind::Rect | ShapeKind::Process | ShapeKind::Actor | ShapeKind::Text | ShapeKind::Image => {
             v = vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()]
         }
         ShapeKind::Rounded => v = round_rect(r, (w.min(h) * 0.25).min(18.0)),
@@ -127,7 +127,7 @@ pub fn strokes(kind: ShapeKind, r: Rect, title_h: f32) -> Vec<Path> {
     );
     let mut out = vec![Path { pts: outline(kind, r), closed: true, smooth }];
     match kind {
-        ShapeKind::Text => out.clear(),
+        ShapeKind::Text | ShapeKind::Image => out.clear(),
         ShapeKind::Actor => {
             out.clear();
             let (hr, x) = ((h * 0.16).min(w * 0.35), c.x);
@@ -192,8 +192,10 @@ pub fn text_rect(kind: ShapeKind, r: Rect) -> Rect {
         ShapeKind::Cylinder => inset(8.0, cap(h, 18.0) * 2.0, cap(h, 18.0) * 0.5),
         ShapeKind::Queue => inset(cap(w, 18.0) * 1.6, 4.0, 4.0),
         ShapeKind::Document => inset(8.0, 4.0, cap(h, 16.0) * 1.6),
-        ShapeKind::Actor => {
-            Rect::from_min_size(pos2(r.center().x - 90.0, r.max.y + 4.0), vec2(180.0, 28.0))
+        // Keterangan di bawah gambarnya.
+        ShapeKind::Actor | ShapeKind::Image => {
+            let w = w.max(180.0);
+            Rect::from_min_size(pos2(r.center().x - w / 2.0, r.max.y + 4.0), vec2(w, 28.0))
         }
         _ => inset(9.0, 6.0, 6.0),
     }

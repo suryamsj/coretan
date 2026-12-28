@@ -398,7 +398,7 @@ impl App {
     fn palette(&mut self, ui: &mut Ui, t: &Theme) {
         heading(ui, "Shapes", t);
         egui::Grid::new("shapes").spacing(vec2(3.0, 3.0)).show(ui, |ui| {
-            for (i, k) in ShapeKind::ALL.iter().filter(|k| **k != ShapeKind::Text).enumerate() {
+            for (i, k) in ShapeKind::ALL.iter().filter(|k| !matches!(k, ShapeKind::Text | ShapeKind::Image)).enumerate() {
                 let key = match k {
                     ShapeKind::Rounded => "R",
                     ShapeKind::Ellipse => "O",
@@ -418,7 +418,11 @@ impl App {
                 }
             }
         });
-        ui.add_space(8.0);
+        ui.add_space(4.0);
+        if ui.button("Add image...").on_hover_text("Or drop or paste one onto the canvas  (I)").clicked() {
+            self.pick_images();
+        }
+        ui.add_space(4.0);
         ui.label(RichText::new("Drag onto the canvas, or click one and draw.").size(12.0).color(t.muted));
     }
 
@@ -427,9 +431,10 @@ impl App {
         let cur = sel.first().map_or(self.style.clone(), |e| e.style.clone());
         let mut edits: Vec<StyleEdit> = vec![];
         let mut elem_edits: Vec<ElemEdit> = vec![];
-        let shapes = sel.is_empty() || sel.iter().any(|e| e.shape().is_some() && !e.is_text());
+        let shapes = sel.is_empty()
+            || sel.iter().any(|e| e.shape().is_some_and(|s| !matches!(s.0, ShapeKind::Text | ShapeKind::Image)));
         let texts = sel.is_empty() || sel.iter().any(|e| !matches!(e.kind, Kind::Draw { .. }));
-        let lines = sel.is_empty() || sel.iter().any(|e| !e.is_text());
+        let lines = shapes || sel.iter().any(|e| e.shape().is_none());
 
         ui.spacing_mut().slider_width = 130.0;
         ui.add_space(6.0);
@@ -793,6 +798,7 @@ impl App {
                         ("V  H  E".into(), "Select, pan, eraser"),
                         ("R  O  D".into(), "Rounded box, ellipse, decision"),
                         ("A  L  P  T".into(), "Arrow, line, freehand, text"),
+                        ("I, paste, or drop a file".into(), "Add an image"),
                         ("Double-click or Enter".into(), "Edit text"),
                         ("Click a side arrow".into(), "Clone the shape and connect it"),
                         ("Drag a side arrow".into(), "Pull out a connector"),

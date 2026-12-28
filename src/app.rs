@@ -2,6 +2,7 @@
 use crate::export::{self, Exporter};
 use crate::fonts::Fonts;
 use crate::geom;
+use crate::images::{self, Images, Textures};
 use crate::model::*;
 use crate::scene::{self, Scene, View};
 use egui::{
@@ -70,11 +71,15 @@ impl Recovery {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Clip(#[serde(with = "images::as_base64")] Images);
+
 pub struct App {
     pub doc: Doc,
     pub page: usize,
     pub views: Vec<View>,
     pub scene: Scene,
+    textures: Textures,
     exporter: Exporter,
     pub selection: Vec<Id>,
     pub tool: Tool,
@@ -147,6 +152,7 @@ impl App {
             page: 0,
             views: vec![DEFAULT_VIEW; doc.pages.len()],
             scene: Scene::default(),
+            textures: Textures::default(),
             exporter: Exporter::new(&fonts),
             selection: vec![],
             tool: Tool::Select,
@@ -229,7 +235,7 @@ impl App {
         }
         // JSON aman untuk integer sampai 2^53.
         let seed = (nanos ^ id.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 12;
-        self.elems_mut().push(Element { id, seed, group: None, style, text: String::new(), angle: 0.0, kind });
+        self.elems_mut().push(Element { id, seed, group: None, style, text: String::new(), angle: 0.0, image: None, kind });
         id
     }
 
@@ -399,14 +405,21 @@ impl App {
 
     pub fn copy(&self, ctx: &Context) {
         if !self.selection.is_empty() {
-            ctx.copy_text(serde_json::json!({ CLIP_KEY: self.detached_selection() }).to_string());
+            // Gambar ikut di clipboard supaya bisa ditempel ke jendela Coretan lain.
+            let elems = self.detached_selection();
+            let page = Page { name: String::new(), elements: elems.clone() };
+            let images = Doc { pages: vec![page], ..self.doc.clone() }.pruned().images;
+            ctx.copy_text(serde_json::json!({ CLIP_KEY: elems, "images": Clip(images) }).to_string());
         }
     }
 
     fn paste(&mut self, text: &str, at: Pos2) {
-        let clip = serde_json::from_str::<serde_json::Value>(text)
-            .ok()
-            .and_then(|mut v| serde_json::from_value::<Vec<Element>>(v.get_mut(CLIP_KEY)?.take()).ok());
+        let clip = serde_json::from_str::<serde_json::Value>(text).ok().and_then(|mut v| {
+            let elems = serde_json::from_value::<Vec<Element>>(v.get_mut(CLIP_KEY)?.take()).ok()?;
+            let images = v.get_mut("images").and_then(|i| serde_json::from_value::<Clip>(i.take()).ok());
+            self.doc.images.extend(images.map(|c| c.0).unwrap_or_default());
+            Some(elems)
+        });
         if let Some(elems) = clip {
             let pts = elems.iter().flat_map(|e| match &e.kind {
                 Kind::Shape { rect, .. } => vec![rect.min, rect.max],
@@ -425,6 +438,37 @@ impl App {
             self.get_mut(id).unwrap().text = text.trim_end().replace("\r\n", "\n").replace('\t', "    ");
             self.selection = vec![id];
             self.tool = Tool::Select;
+        }
+    }
+
+    /// Taruh gambar dengan tengah di `at`, maksimal 420 unit per sisi.
+    pub fn add_image(&mut self, bytes: &[u8], at: Pos2) -> Result<Id, String> {
+        let (blob, size) = images::load(bytes)?;
+        let key = images::insert(&mut self.doc.images, blob);
+        let size = (size * (420.0 / size.max_elem()).min(1.0)).max(vec2(8.0, 8.0));
+        let id = self.add_shape(ShapeKind::Image, Rect::from_center_size(at, size));
+        self.get_mut(id).unwrap().image = Some(key);
+        self.selection = vec![id];
+        self.tool = Tool::Select;
+        Ok(id)
+    }
+
+    fn add_image_files(&mut self, paths: &[PathBuf], at: Pos2) {
+        for (i, p) in paths.iter().enumerate() {
+            let at = at + Vec2::splat(24.0 * i as f32);
+            let res = std::fs::read(p).map_err(|e| e.to_string()).and_then(|b| self.add_image(&b, at));
+            if let Err(e) = res {
+                let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                self.notify(format!("Could not add {name}: {e}"));
+            }
+        }
+    }
+
+    pub fn pick_images(&mut self) {
+        self.finish_edit();
+        if let Some(p) = rfd::FileDialog::new().add_filter("Images", images::EXTENSIONS).pick_files() {
+            let at = self.view().to_world(self.canvas.center());
+            self.add_image_files(&p, at);
         }
     }
 
@@ -576,11 +620,12 @@ impl App {
 
     fn load(&mut self, doc: Doc, path: Option<PathBuf>, saved: bool) {
         self.next_id = doc.max_id();
+        self.textures.clear();
         self.views = vec![DEFAULT_VIEW; doc.pages.len()];
         self.page = 0;
         self.doc = doc;
         if !saved {
-            self.saved = Doc { coretan: 0, pages: vec![] };
+            self.saved = Doc { coretan: 0, ..Doc::default() };
         }
         self.path = path;
         self.selection.clear();
@@ -643,7 +688,7 @@ impl App {
     pub fn save_to(&mut self, path: &Path) -> bool {
         // Tulis ke file sementara dulu, jadi file lama nggak rusak kalau gagal di tengah jalan.
         let tmp = path.with_extension("coretan.tmp");
-        let res = std::fs::write(&tmp, self.doc.to_json()).and_then(|()| std::fs::rename(&tmp, path));
+        let res = std::fs::write(&tmp, self.doc.pruned().to_json()).and_then(|()| std::fs::rename(&tmp, path));
         match res {
             Ok(()) => {
                 self.saved = self.doc.clone();
@@ -699,7 +744,7 @@ impl App {
         let elems: Vec<&Element> =
             if only_selection { self.selected().collect() } else { self.elems().iter().collect() };
         let opt = export::Options { background };
-        Some(self.exporter.svg(&elems, &self.scene, &opt)?.0)
+        Some(self.exporter.svg(&elems, &self.scene, &self.doc.images, &opt)?.0)
     }
 
     pub fn render_png(&self, only_selection: bool, background: bool) -> Result<Vec<u8>, String> {
@@ -754,7 +799,7 @@ impl App {
                     let (k, r, poly) = (g.kind, g.rect, g.outline());
                     let is_in = geom::inside(p, &poly);
                     let near = geom::dist_polyline(p, &poly, true) < tol;
-                    if near || is_in && (e.style.fill.is_some() || k == ShapeKind::Text) {
+                    if near || is_in && (e.style.fill.is_some() || matches!(k, ShapeKind::Text | ShapeKind::Image)) {
                         return Some(e.id);
                     }
                     // Shape kosong tetap bisa diklik dalamnya, tapi mengalah sama isinya.
@@ -898,7 +943,7 @@ impl App {
             Kind::Shape { shape, rect, .. } => {
                 let a = geom::text_rect(*shape, *rect);
                 let s = size(a.width());
-                let y = if *shape == ShapeKind::Actor { a.min.y } else { a.center().y - s.y / 2.0 };
+                let y = if matches!(shape, ShapeKind::Actor | ShapeKind::Image) { a.min.y } else { a.center().y - s.y / 2.0 };
                 (Rect::from_min_size(pos2(a.min.x, y), vec2(a.width(), s.y)), Align::Center)
             }
             _ => {
@@ -1296,7 +1341,8 @@ impl App {
                 if h.y < 0.0 { r.min.y = q.y.min(r.max.y - min) }
                 let old = bounds.size().max(vec2(0.1, 0.1));
                 // Sudut + ada teks (atau Shift) = proporsional, ukuran font ikut.
-                if corner && (m.shift || has_text) {
+                let has_image = orig.iter().any(|e| e.image.is_some());
+                if corner && (m.shift || has_text || has_image) {
                     let k = (r.width() / old.x).max(r.height() / old.y);
                     let s = old * k;
                     let fix = pos2(
@@ -1415,7 +1461,7 @@ impl App {
             .unwrap_or(base);
         let id = self.add_shape(shape, rect);
         let new = self.get_mut(id).unwrap();
-        (new.style, new.angle) = (src.style.clone(), src.angle);
+        (new.style, new.angle, new.image) = (src.style.clone(), src.angle, src.image.clone());
         let end = |id, side, head| End { pos: Pos2::ZERO, bind: Some(Bind { id, side: Some(side) }), head };
         let con = self
             .add_connector(end(from, side, self.heads.0), end(id, side.opposite(), self.heads.1));
@@ -1440,6 +1486,13 @@ impl App {
                 Event::Cut => {
                     self.copy(ctx);
                     self.delete_selection();
+                }
+                Event::PasteImage(img) => {
+                    let at = self.view().to_world(at);
+                    let res = images::from_color_image(&img).and_then(|b| self.add_image(&b, at));
+                    if let Err(e) = res {
+                        self.notify(format!("Could not paste the image: {e}"));
+                    }
                 }
                 Event::Paste(s) => self.paste(&s, self.view().to_world(at)),
                 Event::Key { key, pressed: true, modifiers, repeat, .. } => {
@@ -1512,6 +1565,7 @@ impl App {
             Key::P | Key::Num7 => tool = Some(Tool::Draw),
             Key::T | Key::Num8 => tool = Some(Tool::Shape(ShapeKind::Text)),
             Key::E | Key::Num0 => tool = Some(Tool::Eraser),
+            Key::I | Key::Num9 => self.pick_images(),
             Key::Q => self.lock = !self.lock,
             Key::Questionmark => self.show_help = true,
             _ => {}
@@ -1608,6 +1662,11 @@ impl App {
         self.scene.update(&ctx, &self.doc.pages[self.page].elements);
         if std::mem::take(&mut self.fit_next) {
             self.fit(false);
+        }
+        for e in &self.doc.pages[self.page].elements {
+            if let Some(k) = &e.image {
+                self.textures.ensure(&ctx, k, &self.doc.images);
+            }
         }
         self.paint(ui, hover);
         self.edit_overlay(ui);
@@ -1717,7 +1776,7 @@ impl App {
         for e in self.elems() {
             let Some(c) = self.scene.get(e.id) else { continue };
             if v.rect(c.bounds).expand(20.0 * v.zoom.max(1.0)).intersects(self.canvas) {
-                scene::paint(&p, c, v, self.dark, t.paper, editing == Some(e.id), 1.0);
+                scene::paint(&p, c, v, self.dark, t.paper, editing == Some(e.id), &self.textures);
             }
         }
 
@@ -1818,8 +1877,10 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let (close, dropped) =
-            ctx.input(|i| (i.viewport().close_requested(), i.raw.dropped_files.first().map(|f| f.path().to_path_buf())));
+        let (close, dropped, at) = ctx.input(|i| {
+            let files: Vec<PathBuf> = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect();
+            (i.viewport().close_requested(), files, i.pointer.latest_pos())
+        });
         if close && !self.allow_close {
             self.finish_edit();
             if self.doc != self.saved && self.rebase.is_none() {
@@ -1827,7 +1888,16 @@ impl eframe::App for App {
                 self.pending = Some(Pending::Close);
             }
         }
-        if let Some(p) = dropped {
+        let is_image = |p: &PathBuf| {
+            let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+            images::EXTENSIONS.contains(&ext.as_str())
+        };
+        let (pics, docs): (Vec<_>, Vec<_>) = dropped.into_iter().partition(is_image);
+        if !pics.is_empty() {
+            let at = at.filter(|p| self.canvas.contains(*p)).unwrap_or(self.canvas.center());
+            self.add_image_files(&pics, self.view().to_world(at));
+        }
+        if let Some(p) = docs.into_iter().next() {
             self.request(&ctx, Pending::Open(Some(p)));
         }
 
