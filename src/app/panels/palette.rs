@@ -32,14 +32,14 @@ fn search(text: &str) -> Vec<ShapeKind> {
 impl App {
     pub fn palette(&mut self, ui: &mut Ui, t: &Theme) {
         let field = TextEdit::singleline(&mut self.panels.search).hint_text(tr("Find a shape"));
-        let r = ui.add(field.desired_width(f32::INFINITY));
+        let r = ui.add(field.margin(vec2(10.0, 7.0)).desired_width(f32::INFINITY));
         name(ui, r.id, "Find a shape");
         ui.add_space(2.0);
 
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             if self.panels.search.trim().is_empty() {
                 for c in Category::ALL {
-                    let title = RichText::new(tr(c.label())).size(12.5);
+                    let title = RichText::new(tr(c.label())).size(12.0).color(t.muted);
                     CollapsingHeader::new(title).id_salt(c.label()).default_open(true).show_unindented(
                         ui,
                         |ui| {
@@ -67,15 +67,15 @@ impl App {
         let columns = (((ui.available_width() + GAP) / (CELL + GAP)) as usize).max(1);
         ui.spacing_mut().item_spacing = vec2(GAP, GAP);
         for row in shapes.chunks(columns) {
-            ui.horizontal(|ui| row.iter().for_each(|k| self.shape_button(ui, *k, t)));
+            ui.horizontal(|ui| row.iter().for_each(|k| self.shape_button(ui, *k, t, Vec2::splat(CELL))));
         }
     }
 
-    fn shape_button(&mut self, ui: &mut Ui, k: ShapeKind, t: &Theme) {
+    pub fn shape_button(&mut self, ui: &mut Ui, k: ShapeKind, t: &Theme, size: Vec2) {
         let tool = Tool::Shape(k);
         let on = self.editor.tool == tool;
         let button = IconButton::new(Icon::Shape(k), k.label()).key(key_for(k)).on(on);
-        let r = button.size(Vec2::splat(CELL)).show(ui, t);
+        let r = button.size(size).show(ui, t);
         if r.clicked() {
             self.editor.tool = if on { Tool::Select } else { tool };
         }

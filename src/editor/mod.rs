@@ -6,6 +6,7 @@ mod grow;
 mod history;
 mod labels;
 mod pages;
+mod stack;
 mod table;
 mod tidy;
 mod viewport;
@@ -38,7 +39,9 @@ pub struct Editor {
     pub doc: Doc,
     pub page: usize,
     pub views: Vec<View>,
-    /// Area kanvas di layar.
+    /// Seluruh kanvas di layar, termasuk yang ada di balik panel.
+    pub canvas: Rect,
+    /// Bagian kanvas yang nggak ketutup panel.
     pub viewport: Rect,
     /// Paskan halaman ke layar setelah scene berikutnya jadi.
     pub fit_next: bool,
@@ -62,6 +65,7 @@ impl Editor {
         Self {
             page: 0,
             views: vec![DEFAULT_VIEW; doc.pages.len()],
+            canvas: Rect::ZERO,
             viewport: Rect::ZERO,
             fit_next: false,
             scene: Scene::default(),
@@ -142,6 +146,7 @@ impl Editor {
             angle: 0.0,
             image: None,
             step: None,
+            stack: None,
             kind,
         });
         id
@@ -209,7 +214,9 @@ impl Editor {
         self.tool = Tool::Select;
     }
 
+    /// Kotak auto layout dihapus beserta isinya.
     pub fn delete(&mut self, ids: &[Id]) {
+        let ids = &self.page_ref().with_contents(ids);
         // Konektor yang shape-nya dihapus tetap di tempat, cuma lepas.
         let ends: Vec<(Id, Pos2, Pos2)> = self
             .elems()

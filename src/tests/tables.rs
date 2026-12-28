@@ -73,7 +73,7 @@ fn rows_survive_saving_and_old_files_still_open() {
     let c = doc.pages[0].elements.iter_mut().find_map(Element::connector_mut).unwrap();
     c.a.bind = c.a.bind.map(|b| b.row(Some(2)));
     assert_eq!(Doc::from_json(&doc.to_json()).unwrap(), doc);
-    assert!(Doc::from_json(&demo().to_json().replace("\"coretan\": 4", "\"coretan\": 3")).is_ok());
+    assert!(Doc::from_json(&demo().to_json().replace("\"coretan\": 5", "\"coretan\": 3")).is_ok());
 }
 
 #[test]

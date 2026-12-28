@@ -59,6 +59,8 @@ pub struct Move {
     start: Pos2,
     orig: Vec<Element>,
     bounds: Rect,
+    /// Yang keluar masuk kotak auto layout, tanpa isi kotak yang ikut terseret.
+    roots: Vec<Id>,
     /// Pesan sequence diagram; digeser naik turun di sepanjang lifeline-nya.
     slides: Vec<Id>,
     pub moved: bool,
@@ -68,7 +70,7 @@ pub struct Move {
 impl Move {
     pub fn new(ed: &Editor, start: Pos2, clicked: Id) -> Self {
         // Konektor yang dua-duanya nempel ke shape yang digeser ikut geser titik beloknya.
-        let sel = &ed.selection;
+        let sel = &ed.page_ref().with_contents(&ed.selection);
         let follows =
             |c: &Connector| [c.a, c.b].iter().all(|end| end.bind.is_some_and(|b| sel.contains(&b.id)));
         let moving = |e: &&Element| sel.contains(&e.id) || e.connector().is_some_and(follows);
@@ -82,6 +84,7 @@ impl Move {
             start,
             orig: ed.elems().iter().filter(moving).cloned().collect(),
             slides: ed.selected().filter(|e| e.connector().is_some_and(slides)).map(|e| e.id).collect(),
+            roots: ed.outermost(sel),
             bounds: ed.selection_box().unwrap_or(Rect::NOTHING),
             moved: false,
             clicked,
@@ -143,6 +146,9 @@ impl Resize {
                     *rect = Rect::from_center_size(local.place(to.center()), to.size());
                 }
                 _ => e.scale(self.bounds, to),
+            }
+            if let Some(s) = &mut e.stack {
+                s.fixed = (s.fixed.0 || h.x != 0.0, s.fixed.1 || h.y != 0.0);
             }
             if let Kind::Shape { shape: ShapeKind::Text, wrap, .. } = &mut e.kind {
                 // Sudut mengubah ukuran huruf, sisi kiri-kanan mengatur lebar barisnya.
@@ -256,8 +262,13 @@ impl Canvas {
         if m.shift {
             if d.x.abs() > d.y.abs() { d.y = 0.0 } else { d.x = 0.0 }
         }
-        if !m.command && g.bounds.is_finite() {
-            let ids: Vec<Id> = g.orig.iter().map(|e| e.id).collect();
+        let ids: Vec<Id> = g.orig.iter().map(|e| e.id).collect();
+        // Di atas kotak auto layout, bendanya masuk ke susunannya; Cmd/Ctrl untuk menolak.
+        let host = ed.page_ref().stack_at(p, &ids).filter(|_| !m.command && !g.roots.is_empty());
+        ed.page_mut().take_out(&g.roots);
+        if let Some(host) = host {
+            ed.page_mut().put_in(host, &g.roots, g.bounds.translate(d));
+        } else if !m.command && g.bounds.is_finite() {
             let guide = self.align_guides(ed, g.bounds.translate(d), &ids);
             let grid = ed.snapped(g.bounds.min + d) - (g.bounds.min + d);
             d.x += guide.0.unwrap_or(grid.x);
@@ -274,6 +285,22 @@ impl Canvas {
                 }
             }
         });
+    }
+
+    /// Yang lagi di tangan, jadi belum boleh ditarik ke tempatnya di kotak auto layout.
+    pub fn held(&self) -> Vec<Id> {
+        match &self.drag {
+            Drag::Move(g) if g.moved => g.orig.iter().map(|e| e.id).collect(),
+            _ => vec![],
+        }
+    }
+
+    /// Kotak auto layout yang bakal menerima benda yang lagi digeser.
+    pub fn drop_host(&self, ed: &Editor) -> Option<Id> {
+        match &self.drag {
+            Drag::Move(g) if g.moved => ed.page_ref().stack_of(*g.roots.first()?),
+            _ => None,
+        }
     }
 
     pub fn release(&mut self, ed: &mut Editor, screen: Pos2, m: Modifiers) {
@@ -331,6 +358,7 @@ fn finish_new(ed: &mut Editor, id: Id, start: Pos2) {
     if let Some(Kind::Shape { rect, .. }) = ed.get_mut(id).map(|e| &mut e.kind) {
         *rect = new;
     }
+    ed.drop_into_stack(id);
 }
 
 /// Kunci ke kelipatan 45 derajat dari ujung satunya.

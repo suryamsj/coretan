@@ -60,14 +60,27 @@ pub struct App {
 pub struct Prefs {
     pub dark: bool,
     pub lang: Lang,
+    /// Laci bentuk. Namanya di file beda dari versi lama, supaya semua mulai dari tampilan ringkas.
+    #[serde(rename = "shapes_open")]
     pub left: bool,
+    #[serde(rename = "style_open")]
     pub right: bool,
+    pub left_width: f32,
+    pub right_width: f32,
     pub snap: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { dark: false, lang: Lang::English, left: true, right: true, snap: true }
+        Self {
+            dark: false,
+            lang: Lang::English,
+            left: false,
+            right: true,
+            left_width: 218.0,
+            right_width: 276.0,
+            snap: true,
+        }
     }
 }
 
@@ -128,7 +141,8 @@ impl App {
     }
 
     fn show_canvas(&mut self, ui: &mut Ui) {
-        self.editor.viewport = ui.available_rect_before_wrap();
+        self.editor.canvas = ui.available_rect_before_wrap();
+        self.editor.viewport = self.clear_area(self.editor.canvas);
         self.keyboard(ui.ctx());
         let look = Look { dark: self.prefs.dark, textures: &mut self.textures };
         self.canvas.show(ui, &mut self.editor, look);
@@ -167,8 +181,8 @@ impl eframe::App for App {
         if self.show.is_some() {
             egui::CentralPanel::no_frame().show(ui, |ui| self.present(ui));
         } else {
-            self.show_panels(ui, &t);
             egui::CentralPanel::no_frame().show(ui, |ui| self.show_canvas(ui));
+            self.show_panels(&ctx, &t);
             self.show_starters(&ctx);
             self.show_find(&ctx, &t);
         }

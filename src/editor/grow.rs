@@ -51,6 +51,7 @@ impl Editor {
                 (st.stroke, st.width, st.sketch, st.font) = (s.stroke, s.width, s.sketch, s.font);
             }
         }
+        self.join_stack(id, from, matches!(side, Side::Left | Side::Top));
         self.selection = vec![id];
         Some(id)
     }

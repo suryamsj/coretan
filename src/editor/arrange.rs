@@ -44,8 +44,17 @@ impl Editor {
 
     /// Unit yang diatur bareng: satu grup, atau satu elemen lepas (konektor nempel dilewati).
     pub fn units(&self) -> Vec<(Vec<Id>, Rect)> {
+        self.units_of(&self.selection)
+    }
+
+    /// Isi kotak auto layout ikut kotaknya.
+    pub fn units_of(&self, ids: &[Id]) -> Vec<(Vec<Id>, Rect)> {
+        let page = self.page_ref();
         let mut out: Vec<(Option<Id>, Vec<Id>, Rect)> = vec![];
-        for e in self.selected() {
+        for e in self.elems().iter().filter(|e| ids.contains(&e.id)) {
+            if page.stack_of(e.id).is_some_and(|s| ids.contains(&s)) {
+                continue;
+            }
             if e.connector().is_some_and(|c| c.a.bind.is_some() || c.b.bind.is_some()) {
                 continue;
             }
@@ -58,7 +67,7 @@ impl Editor {
                 None => out.push((e.group, vec![e.id], b)),
             }
         }
-        out.into_iter().map(|u| (u.1, u.2)).collect()
+        out.into_iter().map(|u| (page.with_contents(&u.1), u.2)).collect()
     }
 
     pub fn shift(&mut self, ids: &[Id], d: Vec2) {

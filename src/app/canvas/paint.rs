@@ -6,7 +6,6 @@ use crate::domain::Kind;
 use crate::editor::{Editor, GRID, SIDES, Tool};
 use crate::lang::tr;
 use crate::render::paint::paint as paint_element;
-use crate::render::text::family;
 use crate::ui::theme::{Theme, theme};
 use egui::{Align2, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
@@ -39,10 +38,10 @@ fn paint_grid(ed: &Editor, p: &Painter, t: &Theme) {
         step /= 2.0;
     }
     let start = |lo: f32, pan: f32| lo + (pan - lo).rem_euclid(step);
-    let mut y = start(ed.viewport.min.y, v.pan.y);
-    while y < ed.viewport.max.y {
-        let mut x = start(ed.viewport.min.x, v.pan.x);
-        while x < ed.viewport.max.x {
+    let mut y = start(ed.canvas.min.y, v.pan.y);
+    while y < ed.canvas.max.y {
+        let mut x = start(ed.canvas.min.x, v.pan.x);
+        while x < ed.canvas.max.x {
             p.rect_filled(Rect::from_center_size(pos2(x, y), Vec2::splat(1.5)), 0.0, t.dots);
             x += step;
         }
@@ -55,14 +54,14 @@ fn empty_hint(p: &Painter, r: Rect, t: &Theme) {
     p.text(
         c - vec2(0.0, 22.0),
         Align2::CENTER_CENTER,
-        tr("Drag a shape in, or press R and draw"),
-        FontId::new(24.0, family(crate::domain::Font::Hand)),
-        t.muted,
+        tr("Press R and draw your first box"),
+        FontId::proportional(22.0),
+        t.text,
     );
     p.text(
         c + vec2(0.0, 14.0),
         Align2::CENTER_CENTER,
-        tr("Double-click for text. A connects shapes, P draws freehand, ? lists every shortcut."),
+        tr("Double-click writes, A connects, ? shows every shortcut."),
         FontId::proportional(13.5),
         t.muted,
     );
@@ -71,8 +70,8 @@ fn empty_hint(p: &Painter, r: Rect, t: &Theme) {
 impl Canvas {
     pub fn paint(&self, ed: &Editor, ui: &Ui, hover: Option<Pos2>, look: &Look) {
         let t = &theme(look.dark);
-        let p = &ui.painter_at(ed.viewport);
-        p.rect_filled(ed.viewport, 0.0, t.paper);
+        let p = &ui.painter_at(ed.canvas);
+        p.rect_filled(ed.canvas, 0.0, t.paper);
         paint_grid(ed, p, t);
         self.paint_elements(ed, p, look);
         self.paint_selection(ed, p, t);
@@ -81,6 +80,10 @@ impl Canvas {
         self.paint_bind_target(ed, p, t, hover);
         let v = ed.view();
         let thin = Stroke::new(1.0, t.accent);
+        if let Some((_, r)) = self.drop_host(ed).and_then(|id| ed.get(id)?.shape()) {
+            let line = Stroke::new(2.0, t.accent);
+            p.rect_stroke(v.rect(r).expand(3.0), 6.0, line, StrokeKind::Middle);
+        }
         for g in &self.guides {
             p.line_segment(g.map(|q| v.to_screen(q)), Stroke::new(1.0, t.guide));
         }
@@ -92,7 +95,7 @@ impl Canvas {
             p.circle_stroke(h, 8.0, Stroke::new(1.5, t.muted));
         }
         if ed.elems().is_empty() && self.is_idle() {
-            empty_hint(p, ed.viewport, t);
+            empty_hint(p, ed.canvas, t);
         }
     }
 
@@ -102,7 +105,7 @@ impl Canvas {
         let editing = ed.editing.as_ref().map(|e| e.id);
         for e in ed.elems() {
             let Some(c) = ed.scene.get(e.id) else { continue };
-            if v.rect(c.bounds).expand(20.0 * v.zoom.max(1.0)).intersects(ed.viewport) {
+            if v.rect(c.bounds).expand(20.0 * v.zoom.max(1.0)).intersects(ed.canvas) {
                 paint_element(p, c, v, look.dark, paper, editing == Some(e.id), look.textures);
             }
         }

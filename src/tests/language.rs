@@ -118,6 +118,7 @@ fn templates_draw_in_indonesian() {
 #[test]
 fn palette_finds_shapes_in_both_languages() {
     let mut h = harness(Doc::default());
+    h.state_mut().prefs.left = true;
     for word in ["segitiga", "triangle"] {
         h.state_mut().panels.search = word.into();
         h.run_steps(2);

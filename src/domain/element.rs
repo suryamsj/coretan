@@ -1,6 +1,7 @@
 //! Elemen di kanvas: shape, konektor, dan coretan bebas.
 use super::geometry::Geo;
 use super::shape::ShapeKind;
+use super::stack::Stack;
 use super::style::{Head, Route, Style};
 use egui::{Pos2, Rect, Vec2, emath::Rot2};
 use serde::{Deserialize, Serialize};
@@ -108,6 +109,9 @@ pub struct Element {
     /// Urutan muncul di presentasi bertahap, mulai dari 1. `None` = otomatis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<u32>,
+    /// Auto layout untuk isi kotak ini.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack: Option<Stack>,
     pub kind: Kind,
 }
 
@@ -204,6 +208,9 @@ pub fn remap(elems: &[Element], next_id: &mut Id) -> Vec<Element> {
         .map(|mut e| {
             e.id = map[&e.id];
             e.group = e.group.map(|g| map[&g]);
+            if let Some(s) = &mut e.stack {
+                s.items = s.items.iter().filter_map(|i| map.get(i).copied()).collect();
+            }
             if let Some(c) = e.connector_mut() {
                 for end in [&mut c.a, &mut c.b] {
                     end.bind = end.bind.and_then(|b| Some(Bind { id: *map.get(&b.id)?, ..b }));

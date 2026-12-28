@@ -14,11 +14,15 @@ App diagram desktop, 100% Rust (egui): gaya coretan Excalidraw, konektor dan sha
 - Tabel ERD: kolom ditambah satu-satu di panel kanan, dan garis relasi bisa nempel ke kolomnya.
 - Tampilan rapi atau coretan, tema terang atau gelap.
 - Menu native di macOS dan Windows. Di Linux menunya ada di dalam jendela.
-- Sidebar kiri dan kanan bisa dilebarin (tarik tepinya) atau disembunyiin (⌘B dan ⌘⇧B;
-  di Windows dan Linux Ctrl+B dan Ctrl+Shift+B).
+- Kanvas selebar jendela, panelnya mengambang. Laci semua bentuk dibuka pakai ⌘B; panel gaya muncul
+  sendiri kalau ada yang dipilih, dan bisa dimatiin pakai ⌘⇧B. Dua-duanya bisa dilebarin dengan narik
+  tepinya. Di Windows dan Linux, ⌘ itu Ctrl.
 - 9 template siap pakai: flowchart, ERD, use case, mind map, kerangka penelitian, struktur organisasi,
   alur proses, arsitektur sistem, dan timeline. Halaman sendiri juga bisa disimpan jadi template
   (File > Save page as a template).
+- Auto layout ala Figma (⌘⇧A): beberapa shape dibungkus jadi satu kotak yang isinya selalu berjajar.
+  Seret buat ganti urutan, masukin, atau ngeluarin; tahan ⌘ kalau nggak mau masuk. Kotak bisa ditaruh di
+  dalam kotak. Kotak biasa yang udah ada isinya juga bisa dijadiin auto layout.
 - Rapikan otomatis shape yang tersambung, ke bawah (⌘L) atau ke kanan (⌘⇧L).
 - Simpan ke `.coretan`, export ke PDF (semua halaman, A4), PNG, dan SVG.
 - Salin sebagai gambar (⌘⇧C), tinggal tempel di Word, PowerPoint, atau chat.

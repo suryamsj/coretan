@@ -16,7 +16,6 @@ pub enum Icon {
     Lock,
     Sun,
     Moon,
-    LeftSidebar,
     RightSidebar,
     /// Tingkat coretan, 0 = rapi.
     Look(u8),
@@ -46,6 +45,21 @@ pub enum Icon {
     Ungroup,
     Duplicate,
     Delete,
+    Menu,
+    /// Laci semua bentuk.
+    Shapes,
+    Play,
+    Plus,
+    Minus,
+    Fit,
+    /// Auto layout ke bawah atau ke kanan.
+    Stack {
+        down: bool,
+    },
+    /// Isi dibikin sama lebar, atau sama tinggi.
+    Stretch {
+        down: bool,
+    },
 }
 
 /// Pena dengan koordinat 0..1 di dalam kotak ikon.
@@ -152,10 +166,6 @@ pub fn paint(p: &Painter, icon: Icon, r: Rect, color: Color32) {
             pen.arc((0.48, 0.52), 0.4, 0.0, 0.75);
             pen.arc((0.68, 0.32), 0.28, 0.69, -0.63);
         }
-        Icon::LeftSidebar => {
-            pen.frame(0.05, 0.14, 0.9, 0.72);
-            pen.solid(0.05, 0.14, 0.3, 0.72);
-        }
         Icon::RightSidebar => {
             pen.frame(0.05, 0.14, 0.9, 0.72);
             pen.solid(0.65, 0.14, 0.3, 0.72);
@@ -240,6 +250,41 @@ pub fn paint(p: &Painter, icon: Icon, r: Rect, color: Color32) {
         Icon::Duplicate => {
             pen.frame(0.32, 0.32, 0.6, 0.6);
             pen.line(&[(0.18, 0.68), (0.08, 0.68), (0.08, 0.08), (0.68, 0.08), (0.68, 0.18)]);
+        }
+        Icon::Menu => {
+            for y in [0.22, 0.5, 0.78] {
+                pen.line(&[(0.08, y), (0.92, y)]);
+            }
+        }
+        Icon::Shapes => {
+            pen.closed(&[(0.5, 0.04), (0.76, 0.44), (0.24, 0.44)]);
+            pen.frame(0.06, 0.58, 0.36, 0.36);
+            pen.arc((0.76, 0.76), 0.2, 0.0, 1.0);
+        }
+        Icon::Play => pen.closed(&[(0.22, 0.1), (0.88, 0.5), (0.22, 0.9)]),
+        Icon::Plus => {
+            pen.line(&[(0.5, 0.14), (0.5, 0.86)]);
+            pen.line(&[(0.14, 0.5), (0.86, 0.5)]);
+        }
+        Icon::Minus => pen.line(&[(0.14, 0.5), (0.86, 0.5)]),
+        Icon::Fit => {
+            for (x, y) in [(0.08, 0.08), (0.92, 0.08), (0.92, 0.92), (0.08, 0.92)] {
+                let inward = |v: f32| if v < 0.5 { v + 0.26 } else { v - 0.26 };
+                pen.line(&[(inward(x), y), (x, y), (x, inward(y))]);
+            }
+        }
+        Icon::Stack { down } => {
+            for at in [0.02, 0.37, 0.72] {
+                if down { pen.solid(0.12, at, 0.76, 0.26) } else { pen.solid(at, 0.12, 0.26, 0.76) }
+            }
+        }
+        Icon::Stretch { down } => {
+            for at in [0.0, 1.0] {
+                pen.line(&if down { [(at, 0.0), (at, 1.0)] } else { [(0.0, at), (1.0, at)] });
+            }
+            for at in [0.18, 0.58] {
+                if down { pen.solid(0.16, at, 0.68, 0.24) } else { pen.solid(at, 0.16, 0.24, 0.68) }
+            }
         }
         Icon::Delete => {
             pen.line(&[(0.08, 0.22), (0.92, 0.22)]);

@@ -163,7 +163,7 @@ impl App {
         let (pics, docs): (Vec<_>, Vec<_>) = files.into_iter().partition(|p| is_image(p));
         if !pics.is_empty() {
             let area = self.editor.viewport;
-            let at = at.filter(|p| area.contains(*p)).unwrap_or(area.center());
+            let at = at.filter(|p| self.editor.canvas.contains(*p)).unwrap_or(area.center());
             self.add_image_files(&pics, self.editor.view().to_world(at));
         }
         if let Some(p) = docs.into_iter().next() {

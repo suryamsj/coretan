@@ -34,6 +34,8 @@ pub enum Command {
     Forward,
     Backward,
     ToBack,
+    AutoLayout,
+    RemoveAutoLayout,
     TidyDown,
     TidyAcross,
     ZoomIn,
@@ -122,6 +124,9 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Do(Group),
             Do(Ungroup),
             Line,
+            Do(AutoLayout),
+            Do(RemoveAutoLayout),
+            Line,
             Do(TidyDown),
             Do(TidyAcross),
         ],
@@ -193,6 +198,8 @@ impl Command {
             Forward => "Bring forward",
             Backward => "Send backward",
             ToBack => "Send to back",
+            AutoLayout => "Auto layout",
+            RemoveAutoLayout => "Remove auto layout",
             TidyDown => "Tidy up, top to bottom",
             TidyAcross => "Tidy up, left to right",
             ZoomIn => "Zoom in",
@@ -238,6 +245,7 @@ impl Command {
             Forward => (false, Key::CloseBracket),
             Backward => (false, Key::OpenBracket),
             ToBack => (true, Key::OpenBracket),
+            AutoLayout => (true, Key::A),
             TidyDown => (false, Key::L),
             TidyAcross => (true, Key::L),
             FromText => (true, Key::T),
@@ -250,8 +258,8 @@ impl Command {
             FitSelection => (false, Key::Num2),
             LeftSidebar => (false, Key::B),
             RightSidebar => (true, Key::B),
-            InsertImage | SaveTemplate | ExportPng | ExportPngTransparent | ExportSvg | Delete | Snap
-            | DarkMode | PresentSteps | English | Indonesian | Shortcuts => return None,
+            RemoveAutoLayout | InsertImage | SaveTemplate | ExportPng | ExportPngTransparent | ExportSvg
+            | Delete | Snap | DarkMode | PresentSteps | English | Indonesian | Shortcuts => return None,
         };
         let shift = if shift { Modifiers::SHIFT } else { Modifiers::NONE };
         Some(KeyboardShortcut::new(Modifiers::COMMAND | shift, key))

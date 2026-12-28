@@ -34,6 +34,10 @@ impl Canvas {
         if !self.resizable(ed) || ed.tool != Tool::Select {
             return None;
         }
+        // Kotak auto layout selalu tegak.
+        if ed.single().is_some_and(|e| e.stack.is_some()) {
+            return None;
+        }
         let (_, angle) = ed.frame()?;
         Some(self.handle_pos(ed, vec2(1.0, -1.0))? + Rot2::from_angle(angle) * vec2(15.0, -15.0))
     }

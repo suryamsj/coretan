@@ -62,25 +62,40 @@ impl Editor {
         for e in &mut new {
             e.map_points(|p| p + offset);
         }
-        self.selection = new.iter().map(|e| e.id).collect();
+        let inside: Vec<Id> =
+            new.iter().filter_map(|e| e.stack.as_ref()).flat_map(|s| s.items.clone()).collect();
+        self.selection = new.iter().map(|e| e.id).filter(|i| !inside.contains(i)).collect();
         self.elems_mut().extend(new);
         self.tool = Tool::Select;
     }
 
     pub fn duplicate(&mut self) {
         let e: Vec<_> = self.detached_selection();
+        let from = self.outermost(&self.selection);
         self.paste_elems(&e, vec2(20.0, 20.0));
+        // Salinan isi kotak auto layout masuk ke kotak yang sama, tepat setelah aslinya.
+        let copies = self.outermost(&self.selection);
+        let host = from.last().and_then(|i| self.page_ref().stack_of(*i));
+        if let (Some(host), Some(s)) = (host, host.and_then(|h| self.get(h)?.stack.clone()))
+            && from.iter().all(|i| s.items.contains(i))
+        {
+            let at = s.items.iter().rposition(|i| from.contains(i)).map_or(0, |i| i + 1);
+            if let Some(s) = self.get_mut(host).and_then(|e| e.stack.as_mut()) {
+                s.items.splice(at..at, copies);
+            }
+        }
     }
 
     /// Salinan pilihan; ujung konektor yang nempel ke shape di luar pilihan dilepas di posisinya.
     pub fn detached_selection(&self) -> Vec<Element> {
-        let mut v: Vec<Element> = self.selected().cloned().collect();
+        let ids = self.page_ref().with_contents(&self.selection);
+        let mut v: Vec<Element> = self.elems().iter().filter(|e| ids.contains(&e.id)).cloned().collect();
         for e in &mut v {
             let Some(path) = self.scene.get(e.id).map(|c| c.path.clone()) else { continue };
             if let (Some(c), Some(a), Some(b)) = (e.connector_mut(), path.first(), path.last()) {
                 (c.a.pos, c.b.pos) = (*a, *b);
                 for end in [&mut c.a, &mut c.b] {
-                    end.bind = end.bind.filter(|b| self.selection.contains(&b.id));
+                    end.bind = end.bind.filter(|b| ids.contains(&b.id));
                 }
             }
         }

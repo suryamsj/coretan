@@ -31,7 +31,8 @@ impl Page {
 
 /// 2: rotasi, warna teks sendiri, gambar. 3: katalog shape diperluas.
 /// 4: konektor menempel ke baris tabel, lifeline, urutan tampil di presentasi.
-pub const FORMAT_VERSION: u32 = 4;
+/// 5: auto layout.
+pub const FORMAT_VERSION: u32 = 5;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Doc {

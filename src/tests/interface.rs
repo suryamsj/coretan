@@ -53,19 +53,37 @@ fn every_menu_command_runs() {
 }
 
 #[test]
-fn sidebars_hide_and_show() {
-    let mut h = harness(Doc::default());
-    let full = h.state().editor.viewport;
+fn panels_float_and_hide() {
+    let mut h = harness(demo());
+    let slim = h.state().editor.viewport;
+    // Panel gaya baru muncul kalau ada yang dipilih.
+    assert!(h.query_by_label("Fill").is_none() && h.query_by_label("Find a shape").is_none());
+    h.state_mut().editor.selection = vec![2];
+    h.run_steps(3);
+    assert!(h.query_by_label("Fill").is_some());
+    h.get_by_label("Shapes sidebar").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Find a shape").is_some());
+    assert!(h.state().editor.viewport.min.x > slim.min.x + 100.0);
     h.key_press_modifiers(Modifiers::COMMAND, Key::B);
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::B);
-    h.run_steps(40);
+    h.run_steps(3);
     let wide = h.state().editor.viewport;
-    assert!(wide.min.x < full.min.x - 100.0 && wide.max.x > full.max.x + 150.0, "{full:?} {wide:?}");
+    assert!(wide.min.x == slim.min.x && wide.max.x > slim.max.x + 150.0, "{slim:?} {wide:?}");
+    assert!(h.query_by_label("Fill").is_none());
     shot(&mut h, "sidebars-hidden.png");
-    h.get_by_label("Shapes sidebar").click();
-    h.get_by_label("Style sidebar").click();
-    h.run_steps(40);
-    assert_eq!(h.state().editor.viewport, full);
+}
+
+/// Klik di panel nggak boleh tembus ke kanvas di baliknya.
+#[test]
+fn panels_block_the_canvas() {
+    let mut h = harness(Doc::default());
+    h.state_mut().editor.tool = Tool::Shape(ShapeKind::Rect);
+    h.state_mut().prefs.left = true;
+    h.run_steps(3);
+    let p = h.get_by_label("Find a shape").rect().center() + vec2(0.0, 400.0);
+    drag_screen(&mut h, p, p + vec2(30.0, 20.0));
+    assert!(h.state().editor.elems().is_empty());
 }
 
 fn drag_screen(h: &mut H, a: Pos2, b: Pos2) {
@@ -84,22 +102,30 @@ fn drag_screen(h: &mut H, a: Pos2, b: Pos2) {
 #[test]
 fn sidebars_resize_by_dragging_their_edge() {
     let mut h = harness(demo());
-    let v = h.state().editor.viewport;
+    h.state_mut().prefs.left = true;
+    h.state_mut().editor.selection = vec![2];
+    h.run_steps(3);
+    let (v, p) = (h.state().editor.viewport, h.state().prefs);
     let y = v.center().y;
-    drag_screen(&mut h, pos2(v.min.x, y), pos2(v.min.x + 120.0, y));
-    let wide = h.state().editor.viewport;
-    assert!((wide.min.x - v.min.x - 120.0).abs() < 4.0, "{v:?} {wide:?}");
-    drag_screen(&mut h, pos2(wide.max.x, y), pos2(wide.max.x - 100.0, y));
-    let both = h.state().editor.viewport;
-    assert!((both.max.x - v.max.x + 100.0).abs() < 4.0, "{v:?} {both:?}");
-    // Menarik tepi nggak boleh ikut mengubah dokumen.
+    drag_screen(&mut h, pos2(v.min.x - 15.0, y), pos2(v.min.x + 88.0, y));
+    assert!((h.state().prefs.left_width - p.left_width - 100.0).abs() < 4.0);
+    drag_screen(&mut h, pos2(v.max.x + 15.0, y), pos2(v.max.x - 78.0, y));
+    assert!((h.state().prefs.right_width - p.right_width - 90.0).abs() < 4.0);
+    // Menarik tepi nggak boleh ikut mengubah dokumen atau pilihannya.
+    assert_eq!(h.state().editor.selection, [2]);
     assert!(!h.state().editor.is_dirty());
     shot(&mut h, "sidebars-wide.png");
+    // Ditarik sampai mentok berarti ditutup.
+    let x = h.state().editor.viewport.min.x - 15.0;
+    drag_screen(&mut h, pos2(x, y), pos2(70.0, y));
+    assert!(!h.state().prefs.left && h.state().prefs.right);
 }
 
 #[test]
 fn palette_search_and_drop() {
     let mut h = harness(Doc::default());
+    h.get_by_label("Shapes sidebar").click();
+    h.run_steps(3);
     h.get_by_label("Find a shape").click();
     h.step();
     h.event(Event::Text("datab".into()));
@@ -119,4 +145,19 @@ fn every_category_has_shapes() {
     for k in ShapeKind::ALL {
         assert_eq!(ShapeKind::ALL.iter().filter(|o| o.label() == k.label()).count(), 1, "{k:?}");
     }
+}
+
+/// Jendela terkecil dengan semua panel terbuka masih bisa dipakai.
+#[test]
+fn smallest_window_still_fits() {
+    let mut h = harness(demo());
+    h.set_size(vec2(760.0, 480.0));
+    h.state_mut().prefs.left = true;
+    h.state_mut().editor.selection = vec![2];
+    h.run_steps(4);
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(760.0, 480.0));
+    for label in ["Select", "Keep tool after drawing", "Dark mode", "Add page", "Fit page"] {
+        assert!(screen.contains_rect(h.get_by_label(label).rect()), "{label}");
+    }
+    shot(&mut h, "small.png");
 }

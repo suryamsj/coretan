@@ -115,7 +115,7 @@ impl App {
     /// Di bawah kursor, atau di tengah kanvas kalau kursornya di luar.
     fn paste_point(&self, ctx: &Context) -> egui::Pos2 {
         let area = self.editor.viewport;
-        let p = ctx.input(|i| i.pointer.hover_pos()).filter(|p| area.contains(*p));
+        let p = ctx.input(|i| i.pointer.hover_pos()).filter(|p| self.editor.canvas.contains(*p));
         self.editor.view().to_world(p.unwrap_or(area.center()))
     }
 
@@ -127,6 +127,9 @@ impl App {
             _ => 1.0,
         };
         let mut nudge = |x: f32, y: f32| {
+            if ed.step_in_stack(x, y) {
+                return;
+            }
             let ids = ed.selection.clone();
             ed.shift(&ids, vec2(x, y) * step);
         };

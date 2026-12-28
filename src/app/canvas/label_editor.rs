@@ -22,6 +22,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
             (Rect::from_min_size(rect.min, vec2(w, size(w).y)), Align::Min)
         }
         Kind::Shape { shape: ShapeKind::Card, rect, .. } => (rect.shrink2(vec2(10.0, 5.0)), Align::Min),
+        Kind::Shape { .. } if e.stack.is_some() => (e.title_area().unwrap_or(Rect::ZERO), Align::Min),
         Kind::Shape { shape, rect, .. } => {
             let a = shape.label_rect(*rect);
             let s = size(a.width());
@@ -47,7 +48,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
     let id = egui::Id::unique("coretan-edit");
     let out = ui
         .scope_builder(egui::UiBuilder::new().max_rect(r.expand2(vec2(1.0, 40.0))), |ui| {
-            ui.set_clip_rect(ed.viewport);
+            ui.set_clip_rect(ed.canvas);
             ui.put(
                 r,
                 egui::TextEdit::multiline(&mut edit.text)

@@ -132,6 +132,10 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
             if !e.text.is_empty() {
                 let area = shape.label_rect(*rect);
                 label = match shape {
+                    _ if e.stack.is_some() => {
+                        let area = e.title_area().unwrap_or(area);
+                        text_prims(ctx, &mut out, st, &e.text, area, Align2::LEFT_TOP, area.width())
+                    }
                     ShapeKind::Text => {
                         let w = if *wrap { rect.width() + 0.5 } else { f32::INFINITY };
                         text_prims(ctx, &mut out, st, &e.text, *rect, Align2::LEFT_TOP, w)

@@ -241,6 +241,7 @@ fn element(id: Id, style: Style, text: &str, kind: Kind) -> Element {
         angle: 0.0,
         image: None,
         step: None,
+        stack: None,
         kind,
     }
 }

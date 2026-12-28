@@ -21,6 +21,7 @@ pub mod images;
 pub mod layout;
 mod reveal;
 mod shape;
+mod stack;
 mod style;
 mod table;
 
@@ -28,5 +29,6 @@ pub use document::*;
 pub use element::*;
 pub use reveal::*;
 pub use shape::*;
+pub use stack::*;
 pub use style::*;
 pub use table::*;
