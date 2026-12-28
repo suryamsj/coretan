@@ -1,0 +1,72 @@
+//! Kotak isian yang menimpa label saat disunting.
+use crate::domain::geometry;
+use crate::domain::*;
+use crate::editor::Editor;
+use crate::render::text::{family, layout};
+use crate::render::themed;
+use crate::ui::widgets::name;
+use egui::{Align, FontId, Key, Pos2, Rect, Ui, pos2, vec2};
+
+pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
+    let v = ed.view();
+    let Some(mut edit) = ed.editing.take() else { return };
+    let Some(e) = ed.get(edit.id).cloned() else { return };
+    let ctx = ui.ctx().clone();
+    let size = |wrap: f32| {
+        let t = if edit.text.is_empty() { " " } else { &edit.text };
+        layout(&ctx, &e.style, t, wrap).size()
+    };
+    let (area, halign) = match &e.kind {
+        Kind::Shape { shape: ShapeKind::Text, rect, wrap } => {
+            let w = if *wrap { rect.width() } else { size(f32::INFINITY).x + e.style.font_size };
+            (Rect::from_min_size(rect.min, vec2(w, size(w).y)), Align::Min)
+        }
+        Kind::Shape { shape: ShapeKind::Card, rect, .. } => (rect.shrink2(vec2(10.0, 5.0)), Align::Min),
+        Kind::Shape { shape, rect, .. } => {
+            let a = shape.label_rect(*rect);
+            let s = size(a.width());
+            let y = if shape.label_below() { a.min.y } else { a.center().y - s.y / 2.0 };
+            (Rect::from_min_size(pos2(a.min.x, y), vec2(a.width(), s.y)), Align::Center)
+        }
+        _ => {
+            let mid = ed.scene.get(e.id).map_or(Pos2::ZERO, |c| geometry::along(&c.path, 0.5));
+            (Rect::from_center_size(mid, vec2(220.0, size(220.0).y)), Align::Center)
+        }
+    };
+    let r = v.rect(area);
+    edit.rect = r;
+    let id = egui::Id::unique("coretan-edit");
+    let out = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(r.expand2(vec2(1.0, 40.0))), |ui| {
+            ui.set_clip_rect(ed.viewport);
+            ui.put(
+                r,
+                egui::TextEdit::multiline(&mut edit.text)
+                    .id(id)
+                    .frame(egui::Frame::NONE)
+                    .margin(0)
+                    .desired_rows(1)
+                    .desired_width(r.width())
+                    .align(egui::Align2([halign, Align::Min]))
+                    .font(FontId::new(e.style.font_size * v.zoom, family(e.style.font)))
+                    .text_color(themed(e.style.stroke, dark)),
+            )
+        })
+        .inner;
+    name(ui, id, "Label text");
+    if edit.focus {
+        out.request_focus();
+        edit.focus = false;
+        // Mulai dengan semua teks terpilih, jadi langsung ketimpa saat ngetik.
+        let mut st = egui::TextEdit::load_state(&ctx, id).unwrap_or_default();
+        let end = egui::text::CCursor::new(edit.text.chars().count());
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
+        egui::TextEdit::store_state(&ctx, id, st);
+    }
+    let done = ui.input(|i| i.key_pressed(Key::Escape) || i.modifiers.command && i.key_pressed(Key::Enter));
+    ed.editing = Some(edit);
+    if done {
+        ed.finish_edit();
+        ctx.memory_mut(|m| m.surrender_focus(id));
+    }
+}

@@ -1,0 +1,154 @@
+//! Merangkai editor, kanvas, panel, file, dan menu jadi satu aplikasi.
+pub mod canvas;
+mod commands;
+mod dialogs;
+mod files;
+mod input;
+mod panels;
+
+pub use files::{Pending, Session};
+
+use crate::command::Command;
+use crate::domain::Doc;
+use crate::editor::Editor;
+use crate::formats::export::Exporter;
+use crate::platform::menu::NativeMenu;
+use crate::render::Textures;
+use crate::render::fonts::Fonts;
+use crate::ui::theme::{apply_theme, theme};
+use canvas::{Canvas, Look};
+use eframe::{Frame, Storage};
+use egui::{Context, RawInput, Ui};
+use panels::Panels;
+use serde::{Deserialize, Serialize};
+use std::time::Instant;
+
+pub struct App {
+    pub editor: Editor,
+    pub canvas: Canvas,
+    pub session: Session,
+    pub panels: Panels,
+    pub prefs: Prefs,
+    pub show_help: bool,
+    /// `None` = tampilkan menu di dalam jendela.
+    pub menu: Option<NativeMenu>,
+    /// Klik menu native, dijalankan di awal frame berikutnya.
+    pub queue: Vec<Command>,
+    toast: Option<(String, Instant)>,
+    textures: Textures,
+    exporter: Exporter,
+}
+
+/// Pilihan tampilan yang diingat antar sesi.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    pub dark: bool,
+    pub left: bool,
+    pub right: bool,
+    pub snap: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self { dark: false, left: true, right: true, snap: true }
+    }
+}
+
+const PREFS_KEY: &str = "prefs";
+
+impl App {
+    pub fn new(ctx: &Context, doc: Doc) -> Self {
+        let fonts = Fonts::load();
+        ctx.set_fonts(fonts.defs.clone());
+        // Cmd +/- dipakai untuk zoom kanvas, bukan ukuran antarmuka.
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        let prefs = Prefs::default();
+        apply_theme(ctx, prefs.dark);
+        Self {
+            editor: Editor::new(doc),
+            canvas: Canvas::default(),
+            session: Session::default(),
+            panels: Panels::default(),
+            prefs,
+            show_help: false,
+            menu: None,
+            queue: vec![],
+            toast: None,
+            textures: Textures::default(),
+            exporter: Exporter::new(&fonts),
+        }
+    }
+
+    pub fn load_prefs(&mut self, ctx: &Context, storage: Option<&dyn Storage>) {
+        if let Some(p) = storage.and_then(|s| eframe::get_value(s, PREFS_KEY)) {
+            self.prefs = p;
+            self.editor.snap = self.prefs.snap;
+            self.set_dark(ctx, self.prefs.dark);
+        }
+    }
+
+    pub fn set_dark(&mut self, ctx: &Context, dark: bool) {
+        self.prefs.dark = dark;
+        apply_theme(ctx, dark);
+    }
+
+    pub fn notify(&mut self, s: impl Into<String>) {
+        self.toast = Some((s.into(), Instant::now()));
+    }
+
+    fn show_canvas(&mut self, ui: &mut Ui) {
+        self.editor.viewport = ui.available_rect_before_wrap();
+        self.keyboard(ui.ctx());
+        let look = Look { dark: self.prefs.dark, textures: &mut self.textures };
+        self.canvas.show(ui, &mut self.editor, look);
+    }
+
+    fn sync_menu(&self, ctx: &Context) {
+        if let Some(menu) = &self.menu {
+            menu.sync(|c| self.status(ctx, c));
+        }
+    }
+}
+
+impl eframe::App for App {
+    /// Shortcut yang ditangkap menu native nggak pernah sampai ke egui. Kalau orangnya lagi
+    /// mengetik, perintah teksnya dikembalikan jadi ketukan tombol biasa.
+    fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
+        let Some(menu) = &self.menu else { return };
+        for c in menu.poll() {
+            let typed = commands::as_typing(c).filter(|_| ctx.egui_wants_keyboard_input());
+            match typed {
+                Some(event) => input.events.push(event),
+                None => self.queue.push(c),
+            }
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
+        let ctx = ui.ctx().clone();
+        self.guard_close(&ctx);
+        self.accept_dropped_files(&ctx);
+        for c in std::mem::take(&mut self.queue) {
+            self.run(&ctx, c);
+        }
+
+        let t = theme(self.prefs.dark);
+        self.show_panels(ui, &t);
+        egui::CentralPanel::no_frame().show(ui, |ui| self.show_canvas(ui));
+        self.show_dialogs(&ctx, &t);
+
+        self.keep_recovery(&ctx);
+        self.update_title(&ctx);
+        self.sync_menu(&ctx);
+    }
+
+    fn save(&mut self, storage: &mut dyn Storage) {
+        self.prefs.snap = self.editor.snap;
+        eframe::set_value(storage, PREFS_KEY, &self.prefs);
+    }
+
+    fn on_exit(&mut self) {
+        self.finish_session();
+    }
+}

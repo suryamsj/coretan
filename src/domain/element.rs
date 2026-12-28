@@ -1,39 +1,11 @@
-//! Model dokumen: semua yang disimpan ke file `.coretan`.
-use crate::geom::Geo;
-use crate::images::{self, Images};
+//! Elemen di kanvas: shape, konektor, dan coretan bebas.
+use super::geometry::Geo;
+use super::shape::ShapeKind;
+use super::style::{Head, Route, Style};
 use egui::{Pos2, Rect, Vec2, emath::Rot2};
 use serde::{Deserialize, Serialize};
 
 pub type Id = u64;
-pub type Rgb = [u8; 3];
-pub const INK: Rgb = [30, 30, 30];
-
-macro_rules! labeled_enum {
-    ($name:ident { $($var:ident => $label:expr),+ $(,)? }) => {
-        #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-        pub enum $name { $($var),+ }
-        impl $name {
-            pub const ALL: &'static [$name] = &[$($name::$var),+];
-            pub fn label(self) -> &'static str { match self { $($name::$var => $label),+ } }
-        }
-    };
-}
-
-labeled_enum!(ShapeKind {
-    Rect => "Rectangle", Rounded => "Rounded", Ellipse => "Ellipse", Diamond => "Decision",
-    Parallelogram => "Input / output", Hexagon => "Preparation", Process => "Subprocess", Document => "Document",
-    Cylinder => "Database", Queue => "Queue", Cloud => "Cloud", Actor => "Actor",
-    Card => "Table / class", Note => "Note", Triangle => "Triangle", Text => "Text",
-    Image => "Image",
-});
-labeled_enum!(FillStyle { Solid => "Solid", Hachure => "Hachure", Cross => "Cross" });
-labeled_enum!(Dash { Solid => "Solid", Dashed => "Dashed", Dotted => "Dotted" });
-labeled_enum!(Font { Hand => "Hand", Sans => "Sans", Mono => "Mono" });
-labeled_enum!(Route { Straight => "Straight", Elbow => "Elbow", Curved => "Curved" });
-labeled_enum!(Head {
-    None => "None", Arrow => "Arrow", Triangle => "Triangle", Hollow => "Hollow triangle",
-    Diamond => "Diamond", Dot => "Dot", Many => "Crow's foot",
-});
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Side {
@@ -58,40 +30,6 @@ impl Side {
             Side::Right => Side::Left,
             Side::Bottom => Side::Top,
             Side::Left => Side::Right,
-        }
-    }
-}
-
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Style {
-    pub stroke: Rgb,
-    pub fill: Option<Rgb>,
-    pub fill_style: FillStyle,
-    pub width: f32,
-    pub dash: Dash,
-    /// 0 = rapi (draw.io), 1..=2 = makin coret-coretan (Excalidraw).
-    pub sketch: u8,
-    pub opacity: f32,
-    pub font: Font,
-    pub font_size: f32,
-    /// `None` = ikut warna garis.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text: Option<Rgb>,
-}
-
-impl Default for Style {
-    fn default() -> Self {
-        Self {
-            stroke: INK,
-            fill: None,
-            fill_style: FillStyle::Hachure,
-            width: 1.75,
-            dash: Dash::Solid,
-            sketch: 1,
-            opacity: 1.0,
-            font: Font::Hand,
-            font_size: 20.0,
-            text: None,
         }
     }
 }
@@ -122,9 +60,15 @@ pub struct Connector {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Kind {
     /// `wrap` hanya dipakai `ShapeKind::Text`: false = lebar ngikutin isi.
-    Shape { shape: ShapeKind, rect: Rect, wrap: bool },
+    Shape {
+        shape: ShapeKind,
+        rect: Rect,
+        wrap: bool,
+    },
     Connector(Connector),
-    Draw { pts: Vec<Pos2> },
+    Draw {
+        pts: Vec<Pos2>,
+    },
 }
 
 /// Ke rentang -180..180 derajat, dan nol yang beneran nol.
@@ -223,69 +167,6 @@ impl Element {
                 c.via.iter_mut().for_each(|p| *p = f(*p));
             }
         }
-    }
-}
-
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Page {
-    pub name: String,
-    pub elements: Vec<Element>,
-}
-
-impl Page {
-    pub fn get(&self, id: Id) -> Option<&Element> {
-        self.elements.iter().find(|e| e.id == id)
-    }
-    pub fn get_mut(&mut self, id: Id) -> Option<&mut Element> {
-        self.elements.iter_mut().find(|e| e.id == id)
-    }
-}
-
-/// 2: rotasi, warna teks sendiri, gambar.
-pub const FORMAT_VERSION: u32 = 2;
-
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Doc {
-    pub coretan: u32,
-    pub pages: Vec<Page>,
-    #[serde(default, with = "images::as_base64", skip_serializing_if = "Images::is_empty")]
-    pub images: Images,
-}
-
-impl Default for Doc {
-    fn default() -> Self {
-        Self { coretan: FORMAT_VERSION, pages: vec![Page { name: "Page 1".into(), elements: vec![] }], images: Images::new() }
-    }
-}
-
-impl Doc {
-    pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).expect("model selalu bisa diserialisasi")
-    }
-
-    /// Salinan tanpa gambar yang sudah nggak dipakai elemen mana pun.
-    pub fn pruned(&self) -> Self {
-        let mut d = self.clone();
-        let used: std::collections::HashSet<&String> =
-            self.pages.iter().flat_map(|p| &p.elements).filter_map(|e| e.image.as_ref()).collect();
-        d.images.retain(|k, _| used.contains(k));
-        d
-    }
-
-    pub fn from_json(s: &str) -> Result<Self, String> {
-        let mut doc: Doc = serde_json::from_str(s).map_err(|e| format!("Not a valid Coretan file: {e}"))?;
-        if doc.coretan > FORMAT_VERSION {
-            return Err(format!("This file was made by a newer Coretan (format {}).", doc.coretan));
-        }
-        doc.coretan = FORMAT_VERSION;
-        if doc.pages.is_empty() {
-            doc.pages = Doc::default().pages;
-        }
-        Ok(doc)
-    }
-
-    pub fn max_id(&self) -> Id {
-        self.pages.iter().flat_map(|p| &p.elements).map(|e| e.id.max(e.group.unwrap_or(0))).max().unwrap_or(0)
     }
 }
 

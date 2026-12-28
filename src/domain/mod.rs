@@ -1,0 +1,27 @@
+//! Aturan inti Coretan. Nggak kenal layar, file, atau sistem operasi;
+//! dari egui cuma dipakai tipe matematikanya (`Pos2`, `Rect`, `Vec2`).
+
+/// Enum yang tiap variannya punya nama untuk ditampilkan.
+macro_rules! labeled_enum {
+    ($name:ident { $($var:ident => $label:expr),+ $(,)? }) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+        pub enum $name { $($var),+ }
+        #[allow(dead_code)] // Nggak semua enum butuh daftar dan namanya.
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$var),+];
+            pub fn label(self) -> &'static str { match self { $($name::$var => $label),+ } }
+        }
+    };
+}
+
+mod document;
+mod element;
+pub mod geometry;
+pub mod images;
+mod shape;
+mod style;
+
+pub use document::*;
+pub use element::*;
+pub use shape::*;
+pub use style::*;
