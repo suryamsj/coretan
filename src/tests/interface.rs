@@ -41,6 +41,7 @@ fn every_menu_command_runs() {
         Command::ExportPng,
         Command::ExportPngTransparent,
         Command::ExportSvg,
+        Command::ExportPdf,
     ];
     for c in Command::all().filter(|c| !dialogs.contains(c)) {
         let mut h = harness(demo());

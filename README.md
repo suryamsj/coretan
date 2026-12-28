@@ -12,7 +12,21 @@ App diagram desktop, 100% Rust (egui): gaya coretan Excalidraw, konektor dan sha
 - Menu native di macOS dan Windows. Di Linux menunya ada di dalam jendela.
 - Sidebar kiri dan kanan bisa dilebarin (tarik tepinya) atau disembunyiin (⌘B dan ⌘⇧B;
   di Windows dan Linux Ctrl+B dan Ctrl+Shift+B).
-- Simpan ke `.coretan`, export ke PNG dan SVG.
+- 9 template siap pakai: flowchart, ERD, use case, mind map, kerangka penelitian, struktur organisasi,
+  alur proses, arsitektur sistem, dan timeline.
+- Rapikan otomatis shape yang tersambung, ke bawah (⌘L) atau ke kanan (⌘⇧L).
+- Simpan ke `.coretan`, export ke PDF (semua halaman, A4), PNG, dan SVG.
+- Salin sebagai gambar (⌘⇧C), tinggal tempel di Word, PowerPoint, atau chat.
+- Mode presentasi (⌘⇧P): tiap halaman jadi satu slide layar penuh.
+
+## Teks jadi diagram
+
+Tempel teks Mermaid atau SQL langsung ke kanvas, atau buka File > Diagram from text (⌘⇧T) untuk lihat
+pratinjaunya dulu. File `.mmd`, `.mermaid`, dan `.sql` juga bisa dibuka.
+
+- Mermaid: `flowchart`, `stateDiagram`, `erDiagram`, dan `mindmap`. Jenis lain, seperti
+  `sequenceDiagram`, belum bisa.
+- SQL: `CREATE TABLE` beserta primary key dan foreign key-nya.
 
 ## Buka file draw.io dan Excalidraw
 

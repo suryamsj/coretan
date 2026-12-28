@@ -18,6 +18,7 @@ mod document;
 mod element;
 pub mod geometry;
 pub mod images;
+pub mod layout;
 mod shape;
 mod style;
 

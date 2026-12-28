@@ -7,6 +7,7 @@ mod editor;
 mod formats;
 mod platform;
 mod render;
+mod templates;
 #[cfg(test)]
 mod tests;
 mod ui;

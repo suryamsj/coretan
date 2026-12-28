@@ -1,5 +1,9 @@
 //! Dialog, pesan singkat, dan bayangan shape yang lagi diseret.
 use super::App;
+use super::gallery::Gallery;
+use super::text_box::TextBox;
+use crate::command::Command;
+use crate::editor::Tool;
 use crate::ui::theme::Theme;
 use egui::{
     Align2, Area, Button, Context, Frame, Grid, Id, LayerId, Margin, Modal, Order, Rect, RichText, Shape,
@@ -8,7 +12,13 @@ use egui::{
 
 const TOAST_SECONDS: f32 = 3.5;
 
-fn modal<R>(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui) -> R) -> egui::ModalResponse<R> {
+pub enum Dialog {
+    Help,
+    Templates(Gallery),
+    FromText(TextBox),
+}
+
+pub fn modal<R>(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui) -> R) -> egui::ModalResponse<R> {
     let frame = Frame::popup(&ctx.global_style()).inner_margin(20);
     Modal::new(Id::unique(id)).frame(frame).show(ctx, add)
 }
@@ -20,11 +30,39 @@ impl App {
         if self.session.pending.is_some() {
             self.unsaved_dialog(ctx, t);
         }
-        if self.show_help {
-            let r = modal(ctx, "help", shortcut_list);
-            if r.inner || r.should_close() {
-                self.show_help = false;
+        // Tiap dialog memasang dirinya lagi kalau belum ditutup.
+        match self.dialog.take() {
+            Some(Dialog::Help) => {
+                let r = modal(ctx, "help", shortcut_list);
+                if !(r.inner || r.should_close()) {
+                    self.dialog = Some(Dialog::Help);
+                }
             }
+            Some(Dialog::Templates(g)) => self.gallery(ctx, t, g),
+            Some(Dialog::FromText(b)) => self.text_box(ctx, t, b),
+            None => {}
+        }
+    }
+
+    /// Jalan pintas di kanvas yang masih kosong.
+    pub fn show_starters(&mut self, ctx: &Context) {
+        let ed = &self.editor;
+        if !ed.elems().is_empty() || ed.tool != Tool::Select || !self.canvas.is_idle() || self.has_dialog() {
+            return;
+        }
+        let at = ed.viewport.center() + vec2(0.0, 40.0);
+        let area = Area::new(Id::unique("starters")).order(Order::Middle).pivot(Align2::CENTER_TOP);
+        let picked = area.fixed_pos(at).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let button =
+                    |ui: &mut Ui, s: &str| ui.add(Button::new(s).min_size(vec2(0.0, 30.0))).clicked();
+                let templates = button(ui, "Browse templates").then_some(Command::Templates);
+                templates.or(button(ui, "Diagram from text").then_some(Command::FromText))
+            })
+            .inner
+        });
+        if let Some(c) = picked.inner {
+            self.run(ctx, c);
         }
     }
 

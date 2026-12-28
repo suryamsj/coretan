@@ -8,9 +8,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("render", &["domain"]),
     ("editor", &["domain", "render"]),
     ("formats", &["domain", "render"]),
+    ("templates", &["domain", "formats"]),
     ("platform", &["domain", "command"]),
     ("ui", &["domain", "render"]),
-    ("app", &["domain", "command", "render", "editor", "formats", "platform", "ui"]),
+    ("app", &["domain", "command", "render", "editor", "formats", "templates", "platform", "ui"]),
 ];
 
 fn sources(path: &Path, out: &mut Vec<PathBuf>) {

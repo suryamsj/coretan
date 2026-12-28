@@ -5,6 +5,7 @@ mod connect;
 mod history;
 mod labels;
 mod pages;
+mod tidy;
 mod viewport;
 
 pub use connect::SIDES;

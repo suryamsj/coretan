@@ -19,7 +19,7 @@ fn screenshots_light_and_dark() {
 fn screenshots_empty_and_clean() {
     let mut h = harness(Doc::default());
     shot(&mut h, "empty.png");
-    h.state_mut().show_help = true;
+    h.state_mut().dialog = Some(crate::app::Dialog::Help);
     h.run_steps(3);
     shot(&mut h, "help.png");
     let mut h = harness(demo());

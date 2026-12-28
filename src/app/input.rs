@@ -1,9 +1,9 @@
 //! Keyboard dan clipboard saat kanvas yang aktif.
-use super::App;
+use super::{App, Dialog, text_box};
 use crate::command::Command;
 use crate::domain::ShapeKind;
 use crate::editor::{GRID, Tool};
-use crate::formats::image_file;
+use crate::formats::{image_file, text};
 use egui::{Context, Event, Key, vec2};
 
 /// Tombol tunggal untuk memilih alat.
@@ -45,7 +45,7 @@ impl App {
                 }
                 Event::Paste(text) => {
                     let at = self.paste_point(ctx);
-                    self.editor.paste(&text, at);
+                    self.paste_text(&text, at);
                 }
                 Event::PasteImage(img) => {
                     let at = self.paste_point(ctx);
@@ -71,6 +71,17 @@ impl App {
     fn copy(&self, ctx: &Context) {
         if let Some(text) = self.editor.copy() {
             ctx.copy_text(text);
+        }
+    }
+
+    /// Teks Mermaid atau SQL yang utuh langsung jadi diagram; selain itu ditempel apa adanya.
+    fn paste_text(&mut self, pasted: &str, at: egui::Pos2) {
+        match text::read(pasted) {
+            Some(Ok(p)) => {
+                self.insert_diagram(&p.diagram.elements(&self.editor.style));
+                self.notify(format!("Pasted as {}", text_box::summary(&p)));
+            }
+            _ => self.editor.paste(pasted, at),
         }
     }
 
@@ -113,7 +124,7 @@ impl App {
             Key::Num2 if shift => ed.fit(true),
             Key::Q => ed.lock = !ed.lock,
             Key::I | Key::Num9 => self.pick_images(),
-            Key::Questionmark => self.show_help = true,
+            Key::Questionmark => self.dialog = Some(Dialog::Help),
             _ => {
                 if let Some(t) = tool_for(key) {
                     self.pick_tool(t);

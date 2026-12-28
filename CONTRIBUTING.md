@@ -31,11 +31,12 @@ buat menjelaskan alasan, bukan mengulang isi kodenya.
 
 | Modul | Isi | Boleh pakai |
 | --- | --- | --- |
-| `domain` | Dokumen, elemen, katalog shape, geometri | - |
+| `domain` | Dokumen, elemen, katalog shape, geometri, tata letak otomatis | - |
 | `command` | Daftar perintah, shortcut, susunan menu | - |
 | `render` | Elemen jadi garis dan teks, efek coretan, font | `domain` |
 | `editor` | Pilihan, undo, halaman, clipboard, zoom | `domain`, `render` |
-| `formats` | Baca draw.io dan Excalidraw, tulis SVG dan PNG | `domain`, `render` |
+| `formats` | Baca draw.io, Excalidraw, Mermaid, dan SQL; tulis SVG, PNG, dan PDF | `domain`, `render` |
+| `templates` | Diagram contoh | `domain`, `formats` |
 | `platform` | Menu native, file cadangan | `domain`, `command` |
 | `ui` | Tema, ikon, tombol | `domain`, `render` |
 | `app` | Merangkai semuanya: kanvas, panel, dialog, file | semua |
@@ -62,6 +63,12 @@ lama kasih pesan yang jelas waktu membuka file baru.
 
 Tambah varian di `Command` (`src/command.rs`), isi `label` dan `shortcut`, taruh di `MENUS`,
 lalu tangani di `src/app/commands.rs`. Menu macOS, Windows, dan menu cadangan ikut sendiri.
+
+## Nambah template
+
+Tambah fungsi di `src/templates/study.rs` atau `work.rs`, lalu daftarin di `ALL` (`mod.rs`). Yang bentuknya
+alur paling gampang ditulis sebagai teks Mermaid lewat `from_text`; yang posisinya khusus pakai `Board`.
+Hasilnya kelihatan di `target/shots/template-*.png` setelah `cargo test`.
 
 ## Lisensi
 

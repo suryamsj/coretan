@@ -31,23 +31,29 @@ impl Editor {
             Some(elems)
         });
         if let Some(elems) = clip {
-            let pts = elems.iter().flat_map(|e| match &e.kind {
-                Kind::Shape { rect, .. } => vec![rect.min, rect.max],
-                Kind::Draw { pts } => pts.clone(),
-                Kind::Connector(c) => vec![c.a.pos, c.b.pos],
-            });
-            let c = pts.fold(Rect::NOTHING, |mut r, p| {
-                r.extend_with(p);
-                r
-            });
-            if c.is_finite() {
-                self.paste_elems(&elems, self.snapped(at - c.center().to_vec2()).to_vec2());
-            }
+            self.paste_at(&elems, at);
         } else if !text.trim().is_empty() {
             let id = self.add_shape(ShapeKind::Text, Rect::from_min_size(at, vec2(10.0, 25.0)));
             self.get_mut(id).unwrap().text = text.trim_end().replace("\r\n", "\n").replace('\t', "    ");
             self.selection = vec![id];
             self.tool = Tool::Select;
+        }
+    }
+
+    /// Tempel dengan tengahnya di `at`.
+    pub fn paste_at(&mut self, elems: &[Element], at: Pos2) {
+        let pts = elems.iter().flat_map(|e| match &e.kind {
+            Kind::Shape { rect, .. } => vec![rect.min, rect.max],
+            Kind::Draw { pts } => pts.clone(),
+            // Ujung yang menempel mengikuti shape-nya, jadi posisinya sendiri nggak dihitung.
+            Kind::Connector(c) => [c.a, c.b].iter().filter(|e| e.bind.is_none()).map(|e| e.pos).collect(),
+        });
+        let c = pts.fold(Rect::NOTHING, |mut r, p| {
+            r.extend_with(p);
+            r
+        });
+        if c.is_finite() {
+            self.paste_elems(elems, self.snapped(at - c.center().to_vec2()).to_vec2());
         }
     }
 
