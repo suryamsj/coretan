@@ -156,6 +156,37 @@ fn exact_kind(name: &str) -> Option<ShapeKind> {
     })
 }
 
+/// BPMN draw.io cuma punya beberapa nama shape; bedanya di atribut gayanya.
+fn bpmn_kind(c: &Cell, shape: &str) -> Option<ShapeKind> {
+    let get = |k| c.get(k).unwrap_or_default();
+    Some(match shape.strip_prefix("mxgraph.bpmn.")? {
+        "event" | "shape" if get("outline") == "end" => match get("symbol") {
+            "terminate" => ShapeKind::TerminateEvent,
+            _ => ShapeKind::EndEvent,
+        },
+        "event" | "shape" => match (get("symbol"), get("outline")) {
+            ("message", _) => ShapeKind::MessageStart,
+            ("timer", _) => ShapeKind::TimerStart,
+            (_, "standard" | "eventNonint" | "") => ShapeKind::StartEvent,
+            _ => ShapeKind::IntermediateEvent,
+        },
+        "gateway2" | "gateway" => match (get("gwType"), get("symbol")) {
+            ("parallel", _) => ShapeKind::Parallel,
+            (_, "general") => ShapeKind::Inclusive,
+            (_, "multiple" | "parallelMultiple") => ShapeKind::EventGateway,
+            _ => ShapeKind::Exclusive,
+        },
+        "task2" | "task" => match get("taskMarker") {
+            _ if get("isLoopSub") == "1" => ShapeKind::Collapsed,
+            "user" => ShapeKind::UserTask,
+            "service" => ShapeKind::ServiceTask,
+            _ => ShapeKind::Task,
+        },
+        "data2" | "data" => ShapeKind::DataObject,
+        _ => return None,
+    })
+}
+
 /// Shape yang punya arah, jadi ikut berputar mengikuti `direction` draw.io.
 fn has_direction(k: ShapeKind) -> bool {
     use ShapeKind::*;
@@ -165,7 +196,7 @@ fn has_direction(k: ShapeKind) -> bool {
 fn shape_kind(c: &Cell) -> ShapeKind {
     let base = c.get("base").unwrap_or_default();
     let shape = c.get("shape").unwrap_or(base).to_lowercase();
-    if let Some(k) = exact_kind(&shape) {
+    if let Some(k) = exact_kind(&shape).or_else(|| bpmn_kind(c, &shape)) {
         return k;
     }
     // Urutannya penting: nama yang lebih khusus duluan.

@@ -1,5 +1,6 @@
 //! Katalog shape. Satu shape = satu baris di tabel `shapes!` + satu fungsi gambar.
 mod basic;
+mod bpmn;
 mod data;
 mod figure;
 mod flowchart;
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 labeled_enum!(Category {
     Basic => "Basic",
     Flowchart => "Flowchart",
+    Bpmn => "Business process (BPMN)",
     Data => "Data and storage",
     Software => "Software and UML",
     Infra => "Devices and network",
@@ -89,6 +91,24 @@ shapes! {
     Or: "Or", Some(Flowchart), (60, 60), flowchart::or;
     OnPage: "On-page connector", Some(Flowchart), (60, 60), flowchart::on_page;
     OffPage: "Off-page connector", Some(Flowchart), (80, 80), flowchart::off_page;
+
+    StartEvent: "Start event", Some(Bpmn), (60, 60), bpmn::start;
+    MessageStart: "Message event", Some(Bpmn), (60, 60), bpmn::message_start;
+    TimerStart: "Timer event", Some(Bpmn), (60, 60), bpmn::timer_start;
+    IntermediateEvent: "Intermediate event", Some(Bpmn), (60, 60), bpmn::intermediate;
+    EndEvent: "End event", Some(Bpmn), (60, 60), bpmn::end;
+    TerminateEvent: "Terminate event", Some(Bpmn), (60, 60), bpmn::terminate;
+    Task: "Task", Some(Bpmn), (160, 80), bpmn::task;
+    UserTask: "User task", Some(Bpmn), (160, 80), bpmn::user_task;
+    ServiceTask: "Service task", Some(Bpmn), (160, 80), bpmn::service_task;
+    Collapsed: "Collapsed subprocess", Some(Bpmn), (160, 80), bpmn::collapsed;
+    Exclusive: "Exclusive gateway", Some(Bpmn), (60, 60), bpmn::exclusive;
+    Parallel: "Parallel gateway", Some(Bpmn), (60, 60), bpmn::parallel;
+    Inclusive: "Inclusive gateway", Some(Bpmn), (60, 60), bpmn::inclusive;
+    EventGateway: "Event gateway", Some(Bpmn), (60, 60), bpmn::event_gateway;
+    DataObject: "Data object", Some(Bpmn), (60, 80), bpmn::data_object;
+    Message: "Message", Some(Bpmn), (80, 60), bpmn::message;
+    Annotation: "Annotation", Some(Bpmn), (160, 80), bpmn::annotation;
 
     Cylinder: "Database", Some(Data), (120, 120), data::database;
     Queue: "Queue", Some(Data), (160, 80), data::queue;
