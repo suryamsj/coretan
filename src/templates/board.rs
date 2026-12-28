@@ -29,22 +29,7 @@ impl Board {
 
     fn push(&mut self, style: Style, text: &str, kind: Kind) -> Id {
         let id = self.elems.len() as Id + 1;
-        let seed = id.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 12;
-        let text = text.to_owned();
-        self.elems.push(Element {
-            id,
-            seed,
-            group: None,
-            style,
-            text,
-            angle: 0.0,
-            image: None,
-            step: None,
-            stack: None,
-            brand: None,
-            sim: None,
-            kind,
-        });
+        self.elems.push(Element::new(id, style, text, kind));
         id
     }
 
@@ -63,7 +48,7 @@ impl Board {
 
     pub fn link(&mut self, a: (Id, Side), b: (Id, Side), text: &str) -> &mut Element {
         let end = |(id, side), head| End { pos: Pos2::ZERO, bind: Some(Bind::new(id, Some(side))), head };
-        let c = Connector { a: end(a, Head::None), b: end(b, Head::Arrow), route: Route::Elbow, via: vec![] };
+        let c = Connector::new(end(a, Head::None), end(b, Head::Arrow), Route::Elbow);
         let style = Style { font_size: 15.0, ..self.look.clone() };
         self.push(style, text, Kind::Connector(c));
         self.elems.last_mut().unwrap()

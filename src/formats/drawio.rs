@@ -1,6 +1,6 @@
 //! Baca file draw.io: `.drawio`, XML polos, dan SVG hasil export-nya.
 use super::html::strip_html;
-use super::values::{boundary_side, data_url, finite, fix_self_loop, hex, percent, seed};
+use super::values::{boundary_side, data_url, finite, fix_self_loop, hex, percent};
 use super::{Imported, image_file};
 use crate::domain::*;
 use crate::lang::{tr, trf};
@@ -366,20 +366,7 @@ impl<'a> Ctx<'_, 'a> {
     }
 
     fn element(&self, id: Id, style: Style, group: Option<Id>, kind: Kind) -> Element {
-        Element {
-            id,
-            seed: seed(id),
-            group,
-            style,
-            text: String::new(),
-            angle: 0.0,
-            image: None,
-            step: None,
-            stack: None,
-            brand: None,
-            sim: None,
-            kind,
-        }
+        Element { group, ..Element::new(id, style, "", kind) }
     }
 
     /// Return true kalau anak-anaknya sudah ikut ditangani.
@@ -502,7 +489,7 @@ impl<'a> Ctx<'_, 'a> {
             let from = if vertical { area.right_top() } else { area.left_bottom() };
             let end = |pos| End { pos, bind: None, head: Head::None };
             *next += 1;
-            let line = Connector { a: end(from), b: end(area.max), route: Route::Straight, via: vec![] };
+            let line = Connector::new(end(from), end(area.max), Route::Straight);
             let sep =
                 self.element(*next, Style { fill: None, ..e.style.clone() }, tie, Kind::Connector(line));
             self.out.push(e);
@@ -605,11 +592,23 @@ impl<'a> Ctx<'_, 'a> {
         } else {
             Route::Straight
         };
-        let kind = Kind::Connector(Connector { a, b, route, via });
+        let kind = Kind::Connector(Connector::new(a, b, route).via(via));
         let mut e = self.element(self.ids[c.id], self.style(c, true), group, kind);
         let mut labels = vec![c.label.clone()];
         for &k in &c.kids {
-            labels.push(self.cells[k].label.clone());
+            let label = self.cells[k].label.clone();
+            // Letaknya dari -1 (awal) sampai 1 (akhir); yang mepet ujung jadi tulisan ujung.
+            let at = self.cells[k].geometry().and_then(|g| g.attribute("x")?.parse::<f32>().ok());
+            let slot = match at {
+                Some(x) if x <= -0.6 => Some(0),
+                Some(x) if x >= 0.6 => Some(1),
+                _ => None,
+            };
+            let ends = e.connector_mut().map(|c| &mut c.ends);
+            match slot.and_then(|i| ends.map(|e| &mut e[i])).filter(|t| t.is_empty()) {
+                Some(end) => *end = label,
+                None => labels.push(label),
+            }
             if let Some(s) = self.cells[k].num("fontSize") {
                 e.style.font_size = s.clamp(4.0, 400.0);
             }

@@ -109,12 +109,7 @@ pub fn read(v: &Value) -> Result<Imported, String> {
             style,
             text: label.map(|l| text(l)).unwrap_or_default(),
             angle: norm_angle(num(e, "angle")),
-            image: None,
-            step: None,
-            stack: None,
-            brand: None,
-            sim: None,
-            kind: shape(ShapeKind::Rect),
+            ..Element::new(0, Style::default(), "", shape(ShapeKind::Rect))
         };
         let pts = || -> Vec<Pos2> {
             let at = |p: &Value, i: usize| finite(p[i].as_f64().unwrap_or(0.0) as f32);
@@ -214,6 +209,7 @@ pub fn read(v: &Value) -> Result<Imported, String> {
                     el.kind = Kind::Connector(Connector {
                         a: End { pos: a, bind: bind("startBinding"), head: head("startArrowhead") },
                         b: End { pos: b, bind: bind("endBinding"), head: head("endArrowhead") },
+                        ends: Default::default(),
                         route: match (elbow, rounded && !p.is_empty()) {
                             (true, _) => Route::Elbow,
                             (_, true) => Route::Curved,

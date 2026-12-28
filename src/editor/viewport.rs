@@ -69,7 +69,7 @@ impl Editor {
                 from.unwrap_or(e).geo().map_or((0, 0), |g| (g.rect.min.y as i32, g.rect.min.x as i32))
             };
             let mut found: Vec<&Element> =
-                p.elements.iter().filter(|e| e.text.to_lowercase().contains(&text)).collect();
+                p.elements.iter().filter(|e| e.texts().any(|t| t.to_lowercase().contains(&text))).collect();
             found.sort_by_key(|e| top(e));
             hits.extend(found.iter().map(|e| (page, e.id)));
         }
@@ -97,6 +97,9 @@ impl Editor {
             }
             let geo = e.geo();
             if c.label.is_positive() && c.label.contains(geo.map_or(p, |g| g.local(p))) {
+                return Some(e.id);
+            }
+            if c.ends.iter().any(|r| r.contains(p)) {
                 return Some(e.id);
             }
             match geo {

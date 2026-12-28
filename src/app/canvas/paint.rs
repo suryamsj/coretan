@@ -103,7 +103,6 @@ impl Canvas {
 
     fn paint_elements(&self, ed: &Editor, p: &Painter, look: &Look) {
         let v = ed.view();
-        let editing = ed.editing.as_ref().map(|e| e.id);
         for e in ed.elems() {
             let Some(c) = ed.scene.get(e.id) else { continue };
             if v.rect(c.bounds).expand(20.0 * v.zoom.max(1.0)).intersects(ed.canvas) {
@@ -113,7 +112,7 @@ impl Canvas {
                     v,
                     look.theme.dark,
                     look.theme.paper,
-                    editing == Some(e.id),
+                    ed.editing.as_ref().filter(|i| i.id == e.id).map(|i| i.part.area(c)),
                     look.textures,
                 );
             }

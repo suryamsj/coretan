@@ -13,7 +13,7 @@ mod tidy;
 mod viewport;
 
 pub use connect::SIDES;
-pub use labels::Editing;
+pub use labels::{Editing, Part};
 pub use viewport::GRID;
 
 use crate::domain::images::{self, Blob};
@@ -141,22 +141,8 @@ impl Editor {
         if matches!(kind, Kind::Connector(_)) {
             style.font_size = style.font_size.min(16.0);
         }
-        // JSON aman untuk integer sampai 2^53.
-        let seed = (nanos ^ id.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 12;
-        self.elems_mut().push(Element {
-            id,
-            seed,
-            group: None,
-            style,
-            text: String::new(),
-            angle: 0.0,
-            image: None,
-            step: None,
-            stack: None,
-            brand: None,
-            sim: None,
-            kind,
-        });
+        let seed = seed_of(nanos ^ id);
+        self.elems_mut().push(Element { seed, ..Element::new(id, style, "", kind) });
         id
     }
 
@@ -166,7 +152,7 @@ impl Editor {
 
     pub fn add_connector(&mut self, a: End, b: End) -> Id {
         let route = self.route;
-        self.add(Kind::Connector(Connector { a, b, route, via: vec![] }))
+        self.add(Kind::Connector(Connector::new(a, b, route)))
     }
 
     /// Taruh gambar dengan tengah di `at`, maksimal 420 unit per sisi.

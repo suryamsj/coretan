@@ -1,8 +1,8 @@
 //! Kotak isian yang menimpa label saat disunting.
 use crate::domain::geometry;
 use crate::domain::*;
-use crate::editor::Editor;
-use crate::render::scene::label_layout;
+use crate::editor::{Editor, Part};
+use crate::render::scene::{end_label_area, label_layout};
 use crate::render::text::{family, layout};
 use crate::render::themed;
 use crate::ui::widgets::name;
@@ -33,6 +33,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
             let s = size(a.width());
             let y = if shape.label_below() { a.min.y } else { a.center().y - s.y / 2.0 };
             (Rect::from_min_size(pos2(a.min.x, y), vec2(a.width(), s.y)), Align::Center)
+        }
+        _ if edit.part != Part::Label => {
+            let path = ed.scene.get(e.id).map(|c| c.path.clone()).unwrap_or_default();
+            let a = end_label_area(&ctx, &e, &path, edit.part == Part::Start, &edit.text);
+            // Ruang lebih supaya huruf berikutnya muat, dan kotak kosong tetap kelihatan.
+            (a.expand2(vec2(e.style.font_size, 0.0)), Align::Center)
         }
         _ => {
             let mid = ed.scene.get(e.id).map_or(Pos2::ZERO, |c| geometry::along(&c.path, 0.5));
@@ -69,7 +75,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
             )
         })
         .inner;
-    name(ui, id, "Label text");
+    let label = match edit.part {
+        Part::Label => "Label text",
+        Part::Start => "Start label",
+        Part::End => "End label",
+    };
+    name(ui, id, label);
     if edit.focus {
         out.request_focus();
         edit.focus = false;

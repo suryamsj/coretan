@@ -31,7 +31,7 @@ impl Preview {
         let view = View { pan: area.center() - b.center() * zoom, zoom };
         let p = ui.painter_at(area.expand(4.0));
         for c in self.elems.iter().filter_map(|e| self.scene.get(e.id)) {
-            paint(&p, c, view, dark, paper, false, &self.textures);
+            paint(&p, c, view, dark, paper, None, &self.textures);
         }
     }
 }

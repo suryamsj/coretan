@@ -123,7 +123,12 @@ fn arrow(l: &Link) -> (String, bool) {
         _ => ["-.-", "-.-"],
     };
     let line = if b == Head::None { line[1] } else { line[0] };
-    let text = if l.elem.text.is_empty() { String::new() } else { format!("|{}|", quoted(&l.elem.text)) };
+    // Flowchart nggak punya tulisan di ujung, jadi digabung dengan yang di tengah.
+    let [start, end] = &l.c.ends;
+    let (start, end) = if flip { (end, start) } else { (start, end) };
+    let text = [start, &l.elem.text, end].map(|t| t.trim()).into_iter().filter(|t| !t.is_empty());
+    let text = text.collect::<Vec<_>>().join(" ");
+    let text = if text.is_empty() { text } else { format!("|{}|", quoted(&text)) };
     (format!("{}{line}{}{text}", mark(a, "<"), mark(b, ">")), flip)
 }
 
@@ -307,7 +312,11 @@ fn class_diagram(p: Page) -> Written {
         let (a, b) = (mark(l.c.a.head, ["<|", "<"]), mark(l.c.b.head, ["|>", ">"]));
         let text = l.elem.text.trim().replace('\n', " ");
         let text = if text.is_empty() { text } else { format!(" : {text}") };
-        let _ = writeln!(out, "    {} {a}{line}{b} {}{text}", names[&l.a], names[&l.b]);
+        let [many_a, many_b] = l.c.ends.each_ref().map(|t| match t.trim() {
+            "" => String::new(),
+            t => format!("\"{}\" ", t.replace('"', "'").replace('\n', " ")),
+        });
+        let _ = writeln!(out, "    {} {many_a}{a}{line}{b} {many_b}{}{text}", names[&l.a], names[&l.b]);
     }
     Written { text: out, skipped: p.skipped + p.texts.len() }
 }

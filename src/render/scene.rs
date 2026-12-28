@@ -105,6 +105,8 @@ pub struct Cached {
     pub bounds: Rect,
     /// Dalam koordinat lokal (sebelum rotasi).
     pub label: Rect,
+    /// Tulisan di ujung awal dan akhir konektor.
+    pub ends: [Rect; 2],
     /// Sudut dan poros untuk `Prim::Text`; prim lain titiknya sudah diputar.
     pub rot: (f32, Pos2),
 }
@@ -113,7 +115,7 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
     let st = &e.style;
     let mut rng = Rng(e.seed);
     let mut out = vec![];
-    let (mut path, mut label) = (vec![], Rect::NOTHING);
+    let (mut path, mut label, mut ends) = (vec![], Rect::NOTHING, [Rect::NOTHING; 2]);
     let mut bounds;
     match &e.kind {
         Kind::Shape { shape, rect, wrap } => {
@@ -203,6 +205,11 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
                 out.push(Prim::fill(quad, Paint::Paper));
                 out.extend(t);
             }
+            for (i, text) in c.ends.iter().enumerate().filter(|t| !t.1.is_empty()) {
+                let area = end_label_area(ctx, e, &pts, i == 0, text);
+                ends[i] = text_prims(ctx, &mut out, st, text, area, Align2::CENTER_CENTER, END_WIDTH);
+                bounds = bounds.union(ends[i]);
+            }
             path = pts;
         }
     }
@@ -218,7 +225,34 @@ fn build(ctx: &Context, e: &Element, sa: Target, sb: Target, walls: &[Rect]) -> 
         }
         bounds = geometry::rotated_aabb(bounds, rot.1, rot.0);
     }
-    Cached { elem: e.clone(), sa, sb, path, prims: out, bounds, label, rot }
+    Cached { elem: e.clone(), sa, sb, path, prims: out, bounds, label, ends, rot }
+}
+
+/// Tulisan ujung dibungkus kalau lebih lebar dari ini.
+const END_WIDTH: f32 = 160.0;
+
+/// Tempat tulisan di ujung konektor: di samping garisnya, dekat shape yang ditempel.
+/// Garis mendatar ditulisi di atasnya, garis tegak di kanannya.
+pub fn end_label_area(ctx: &Context, e: &Element, path: &[Pos2], first: bool, text: &str) -> Rect {
+    let Some(c) = e.connector() else { return Rect::NOTHING };
+    let size = layout(ctx, &e.style, if text.is_empty() { " " } else { text }, END_WIDTH).size();
+    let mut pts = path.to_vec();
+    if !first {
+        pts.reverse();
+    }
+    let Some(tip) = pts.first().copied() else { return Rect::NOTHING };
+    let next = pts.iter().find(|p| p.distance(tip) > 6.0).copied().unwrap_or(tip + vec2(1.0, 0.0));
+    let dir = (next - tip).normalized();
+    let flat = dir.x.abs() >= dir.y.abs();
+    let mut side = dir.rot90();
+    if if flat { side.y > 0.0 } else { side.x < 0.0 } {
+        side = -side;
+    }
+    let reach = |d: Vec2| (d.x.abs() * size.x + d.y.abs() * size.y) / 2.0;
+    // Kepala panah lebih lebar dari garisnya.
+    let head = if first { c.a.head } else { c.b.head };
+    let off = if head == Head::None { 3.0 } else { 3.0 + (9.0 + e.style.width * 2.2) * 0.5 };
+    Rect::from_center_size(tip + dir * (8.0 + reach(dir)) + side * (off + reach(side)), size)
 }
 
 /// Fill ikut bentuk pertama (kepala, untuk Actor).

@@ -21,7 +21,7 @@ impl Canvas {
                 c.via.remove(ix);
             }
         } else if let Some(id) = ed.hit(p) {
-            ed.start_edit(id);
+            ed.start_edit_part(id, ed.part_at(id, p));
         } else {
             ed.tool = Tool::Shape(ShapeKind::Text);
             self.press(ed, screen, Modifiers::NONE);

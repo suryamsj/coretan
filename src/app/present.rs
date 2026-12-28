@@ -198,7 +198,7 @@ impl App {
                     i if i == show.shown => &soft,
                     _ => ui.painter(),
                 };
-                paint(painter, c, view, t.dark, t.paper, false, &self.textures);
+                paint(painter, c, view, t.dark, t.paper, None, &self.textures);
             }
             if fresh < 1.0 {
                 ctx.request_repaint();

@@ -129,13 +129,7 @@ fn relation(s: &str) -> Option<(String, String, Link)> {
     if !plain(a) || !plain(b) {
         return None;
     }
-    let counts = match (many_a.as_str(), many_b.as_str()) {
-        ("", "") => String::new(),
-        (a, "") => a.into(),
-        ("", b) => b.into(),
-        (a, b) => format!("{a} : {b}"),
-    };
-    link.text = [label(text), counts].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
+    (link.text, link.ends) = (label(text), [many_a, many_b]);
     Some((a.into(), b.into(), link))
 }
 

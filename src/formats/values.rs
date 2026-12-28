@@ -1,13 +1,9 @@
 //! Nilai kecil yang formatnya sama di beberapa jenis file.
-use crate::domain::{Bind, Element, Id, Rgb, Side};
+use crate::domain::{Bind, Element, Rgb, Side};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 
 pub fn finite(v: f32) -> f32 {
     if v.is_finite() { v.clamp(-1e6, 1e6) } else { 0.0 }
-}
-
-pub fn seed(id: Id) -> u64 {
-    id.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 12
 }
 
 pub fn hex(s: &str) -> Option<Rgb> {

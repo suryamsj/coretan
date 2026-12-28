@@ -23,7 +23,16 @@ fn textured(p: &Painter, corners: [Pos2; 4], texture: TextureId, color: Color32)
     p.add(Shape::mesh(m));
 }
 
-pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_text: bool, tex: &Textures) {
+/// `hidden` = daerah yang tulisannya lagi disunting, jadi nggak perlu dilukis.
+pub fn paint(
+    p: &Painter,
+    c: &Cached,
+    v: View,
+    dark: bool,
+    paper: Color32,
+    hidden: Option<Rect>,
+    tex: &Textures,
+) {
     let alpha = c.elem.style.opacity;
     let col = |rgb: Rgb| themed(rgb, dark).gamma_multiply(alpha);
     for prim in &c.prims {
@@ -69,7 +78,8 @@ pub fn paint(p: &Painter, c: &Cached, v: View, dark: bool, paper: Color32, skip_
             }
             Prim::Text { line, x, top, center, size, font, color, .. } => {
                 let px = size * v.zoom;
-                if !skip_text && px > 2.0 {
+                let skip = hidden.is_some_and(|r| r.expand(1.0).contains(pos2(*x, *top)));
+                if !skip && px > 2.0 {
                     let id = FontId::new(px, family(*font));
                     let g = p.layout_no_wrap(line.clone(), id, col(*color));
                     let mut at = v.to_screen(pos2(*x, *top));

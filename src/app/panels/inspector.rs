@@ -11,8 +11,8 @@ use crate::ui::icons::Icon;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{IconButton, SWATCH, icon_choices, name, row, swatch, text_choices};
 use egui::{
-    Align, Button, CollapsingHeader, ComboBox, DragValue, Layout, RichText, ScrollArea, Slider, Ui, Vec2,
-    vec2,
+    Align, Button, CollapsingHeader, ComboBox, DragValue, Layout, RichText, ScrollArea, Slider, TextEdit, Ui,
+    Vec2, vec2,
 };
 
 const STROKES: [(Rgb, &str); 8] = [
@@ -209,16 +209,40 @@ impl Form<'_> {
             self.route = v;
             self.connectors.push(Box::new(move |c| c.route = v));
         }
-        if let Some(h) = row(ui, "Start", t, |ui| head_picker(ui, "Start", heads.0)) {
-            self.heads.0 = h;
-            self.connectors.push(Box::new(move |c| c.a.head = h));
-        }
-        if let Some(h) = row(ui, "End", t, |ui| head_picker(ui, "End", heads.1)) {
-            self.heads.1 = h;
-            self.connectors.push(Box::new(move |c| c.b.head = h));
+        let ends = current.map(|c| c.ends.clone());
+        for (i, head) in [heads.0, heads.1].into_iter().enumerate() {
+            self.end_row(ui, i, head, ends.as_ref().map(|e| e[i].clone()));
         }
         if bends && ui.button(tr("Remove bends")).clicked() {
             self.connectors.push(Box::new(|c| c.via.clear()));
+        }
+    }
+
+    /// Kepala panah dan tulisan di satu ujung. `text` cuma ada kalau konektornya sudah digambar.
+    fn end_row(&mut self, ui: &mut Ui, i: usize, head: Head, text: Option<String>) {
+        let (title, label) = [("Start", "Start label"), ("End", "End label")][i];
+        let mut typed = None;
+        let picked = row(ui, title, self.t, |ui| {
+            let picked = head_picker(ui, title, head);
+            if let Some(mut text) = text {
+                ui.add_space(2.0);
+                let edit = TextEdit::singleline(&mut text).hint_text(tr("Text at this end"));
+                let r = ui.add(edit.desired_width(f32::INFINITY));
+                name(ui, r.id, label);
+                typed = r.changed().then_some(text);
+            }
+            picked
+        });
+        if let Some(text) = typed {
+            self.connectors.push(Box::new(move |c| c.ends[i] = text.clone()));
+        }
+        if let Some(h) = picked {
+            if i == 0 {
+                self.heads.0 = h
+            } else {
+                self.heads.1 = h
+            }
+            self.connectors.push(Box::new(move |c| if i == 0 { c.a.head = h } else { c.b.head = h }));
         }
     }
 

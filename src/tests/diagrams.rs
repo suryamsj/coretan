@@ -353,7 +353,7 @@ fn class_diagram_members_and_relations() {
     let links: Vec<&Element> = v.iter().filter(|e| e.connector().is_some()).collect();
     let heads: Vec<Head> = links.iter().map(|e| e.connector().unwrap().a.head).collect();
     assert_eq!(heads, [Head::Hollow, Head::Hollow, Head::OpenDiamond, Head::Diamond]);
-    assert_eq!(links[2].text, "1 : *");
+    assert_eq!(links[2].connector().unwrap().ends, ["1", "*"]);
 }
 
 /// Ditulis jadi Mermaid lalu dibaca lagi, isinya harus sama.

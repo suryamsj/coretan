@@ -32,7 +32,8 @@ impl Page {
 /// 2: rotasi, warna teks sendiri, gambar. 3: katalog shape diperluas.
 /// 4: konektor menempel ke baris tabel, lifeline, urutan tampil di presentasi.
 /// 5: auto layout. 6: logo teknologi dan pengaturan simulasi.
-pub const FORMAT_VERSION: u32 = 6;
+/// 7: tulisan di ujung konektor, swimlane, shape Gantt dan BPMN, kunci, dan tautan.
+pub const FORMAT_VERSION: u32 = 7;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Doc {
