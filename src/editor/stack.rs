@@ -3,7 +3,8 @@ use super::Editor;
 use crate::domain::*;
 use egui::{Pos2, Rect, vec2};
 
-const PAD: f32 = 20.0;
+/// Cukup lebar untuk garis yang memutar di antara isi dan tepi kotak.
+const PAD: f32 = 32.0;
 
 impl Editor {
     /// Jaga semua kotak tetap rapi. `held` = yang lagi diseret.
@@ -103,6 +104,27 @@ impl Editor {
         };
         let ids: Vec<Id> = self.elems().iter().filter(inside).map(|e| e.id).collect();
         self.units_of(&ids)
+    }
+
+    /// Pasang pengaturan baru di kotak `id`. Kalau arahnya berubah, garis di antara isinya ikut diputar.
+    pub fn set_stack(&mut self, id: Id, new: Stack) {
+        let Some(old) = self.get_mut(id).and_then(|e| e.stack.as_mut()) else { return };
+        let turned = old.down != new.down;
+        let items = new.items.clone();
+        *old = new;
+        if !turned {
+            return;
+        }
+        let inside = |end: &End| end.bind.is_some_and(|b| items.contains(&b.id));
+        for c in self.elems_mut().iter_mut().filter_map(Element::connector_mut) {
+            if !inside(&c.a) || !inside(&c.b) {
+                continue;
+            }
+            c.via.clear();
+            for b in [&mut c.a.bind, &mut c.b.bind].into_iter().flatten() {
+                b.side = b.side.map(Side::turned);
+            }
+        }
     }
 
     /// Lepas auto layout-nya; kotak dan isinya tetap di tempat.

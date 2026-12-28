@@ -393,10 +393,8 @@ impl App {
                 self.editor.unstack();
             }
         });
-        if s != old
-            && let Some(e) = self.editor.get_mut(id).filter(|e| e.stack.is_some())
-        {
-            e.stack = Some(s);
+        if s != old {
+            self.editor.set_stack(id, s);
         }
     }
 

@@ -72,10 +72,12 @@ fn dragging_reorders_takes_out_and_puts_in() {
     drag(&mut h, from, to);
     assert_row(&h, host, &[b, c, a]);
     // Menyeret kotaknya membawa isinya.
-    let before = rect(&h, a).min;
+    let before = (rect(&h, host).min, rect(&h, a).min);
     let grip = rect(&h, host).left_top() + vec2(8.0, 30.0);
     drag(&mut h, grip, grip + vec2(0.0, 100.0));
-    assert_eq!(rect(&h, a).min, before + vec2(0.0, 100.0));
+    let by = rect(&h, host).min - before.0;
+    assert!((by - vec2(0.0, 100.0)).length() < 10.0);
+    assert_eq!(rect(&h, a).min, before.1 + by);
     assert_row(&h, host, &[b, c, a]);
 }
 
@@ -183,6 +185,39 @@ fn an_existing_box_adopts_what_is_on_it() {
     assert!(h.state().editor.get(host).unwrap().stack.is_none());
 }
 
+/// Panah yang balik arah lewat di dalam kotak, bukan menimpa garis tepinya.
+#[test]
+fn returning_arrow_stays_off_the_border() {
+    let mut h = harness(Doc::default());
+    let (host, [a, _, c]) = row(&mut h);
+    let id = h.state_mut().editor.add_connector(bound(c, None, Head::None), bound(a, None, Head::Arrow));
+    h.run_steps(2);
+    let inside = rect(&h, host).shrink(4.0);
+    assert!(path(&h, id).iter().all(|p| inside.contains(*p)), "{inside:?} {:?}", path(&h, id));
+}
+
+/// Ganti arah lewat panel: panah di antara isinya tetap lurus, dan bisa balik lagi.
+#[test]
+fn turning_the_box_turns_its_arrows() {
+    let mut h = harness(Doc::default());
+    let (_, [a, b, _]) = row(&mut h);
+    let ends = (bound(a, Some(Side::Right), Head::None), bound(b, Some(Side::Left), Head::Arrow));
+    let id = h.state_mut().editor.add_connector(ends.0, ends.1);
+    h.run_steps(2);
+    let sides = |h: &H| {
+        let c = h.state().editor.get(id).unwrap().connector().unwrap().clone();
+        (c.a.bind.unwrap().side.unwrap(), c.b.bind.unwrap().side.unwrap())
+    };
+    h.get_by_label("Stack down").click();
+    h.run_steps(3);
+    assert_eq!(sides(&h), (Side::Bottom, Side::Top));
+    let x = path(&h, id)[0].x;
+    assert!(path(&h, id).iter().all(|p| (p.x - x).abs() < 0.5), "{:?}", path(&h, id));
+    h.get_by_label("Stack across").click();
+    h.run_steps(3);
+    assert_eq!(sides(&h), (Side::Right, Side::Left));
+}
+
 #[test]
 fn stretch_and_manual_size() {
     let mut h = harness(Doc::default());
@@ -194,7 +229,7 @@ fn stretch_and_manual_size() {
     let s = h.state_mut().editor.get_mut(host).unwrap();
     s.stack.as_mut().unwrap().fixed.0 = true;
     if let Kind::Shape { rect, .. } = &mut s.kind {
-        rect.max.x = rect.min.x + 90.0;
+        rect.max.x = rect.min.x + 114.0;
     }
     h.run_steps(2);
     assert!(ids.iter().all(|i| rect(&h, *i).width() == 50.0));

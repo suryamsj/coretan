@@ -25,6 +25,15 @@ impl Side {
             Side::Left => Vec2::new(-1.0, 0.0),
         }
     }
+    /// Sisi yang sama kalau susunannya diputar antara ke kanan dan ke bawah.
+    pub fn turned(self) -> Side {
+        match self {
+            Side::Right => Side::Bottom,
+            Side::Bottom => Side::Right,
+            Side::Left => Side::Top,
+            Side::Top => Side::Left,
+        }
+    }
     pub fn opposite(self) -> Side {
         match self {
             Side::Top => Side::Bottom,
