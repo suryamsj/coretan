@@ -20,6 +20,8 @@ pub struct Panels {
     pub drawer: palette::Drawer,
     /// Isi kotak pencarian di pemilih logo.
     logo_search: String,
+    /// Selama simulasi, panel kanan lagi menampilkan gayanya, bukan angka simulasinya.
+    pub style_tab: bool,
     /// Halaman yang lagi diganti namanya.
     renaming: Option<(usize, String)>,
 }

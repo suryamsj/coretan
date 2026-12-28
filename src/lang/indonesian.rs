@@ -528,4 +528,6 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Moving dots are requests. Red ones failed.", "Titik yang bergerak itu request. Yang merah gagal."),
     ("Try the example", "Coba contohnya"),
     ("Simulate anyway", "Tetap simulasikan"),
+    ("Simulation", "Simulasi"),
+    ("Style", "Gaya"),
 ];

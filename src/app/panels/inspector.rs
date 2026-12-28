@@ -265,6 +265,20 @@ impl App {
 
     fn inspector_form(&mut self, ui: &mut Ui, t: &Theme) {
         let sel: Vec<Element> = self.editor.selected().cloned().collect();
+        if let [e] = &sel[..]
+            && self.sim.is_some()
+            && Sim::of(e).is_some()
+        {
+            let tabs = [(false, tr("Simulation")), (true, tr("Style"))];
+            if let Some(v) = text_choices(ui, &tabs, Some(self.panels.style_tab), t) {
+                self.panels.style_tab = v;
+            }
+            ui.add_space(8.0);
+            if !self.panels.style_tab {
+                ui.push_id(("sim", e.id), |ui| self.sim_form(ui, e, t));
+                return;
+            }
+        }
         let mut form = Form {
             t,
             dark: self.prefs.dark,
@@ -304,13 +318,6 @@ impl App {
             && e.is_table()
         {
             ui.push_id(e.id, |ui| self.columns(ui, e.id, t));
-        }
-        if let [e] = &sel[..]
-            && self.sim.is_some()
-            && Sim::of(e).is_some()
-        {
-            ui.push_id(("sim", e.id), |ui| self.sim_form(ui, e, t));
-            ui.separator();
         }
         form.color(ui);
         if shapes {

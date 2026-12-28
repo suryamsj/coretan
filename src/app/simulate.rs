@@ -213,6 +213,7 @@ impl App {
     fn start_simulation(&mut self) {
         // Petunjuk "tekan ini untuk menyimulasikan" sudah nggak perlu.
         self.toast = None;
+        self.panels.style_tab = false;
         let net = Network::read(self.editor.elems());
         self.sim = Some(Run::new(net, 50.0, 1.0, self.editor.page));
         // Sisakan tempat untuk panelnya.
@@ -392,6 +393,7 @@ impl App {
     pub fn sim_form(&mut self, ui: &mut Ui, e: &Element, t: &Theme) {
         let Some(old) = Sim::of(e) else { return };
         let mut s = old;
+        ui.label(RichText::new(title(e)).size(14.0).strong());
         row(ui, "Role", t, |ui| {
             let combo = ComboBox::from_id_salt("role").width(ui.available_width());
             let combo = combo.selected_text(tr(s.role.label())).show_ui(ui, |ui| {

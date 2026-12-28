@@ -231,7 +231,17 @@ fn simulating_in_the_app() {
     h.state_mut().editor.selection = vec![db];
     h.run_steps(2);
     assert!(h.query_all_by_label("Slots").count() > 0);
+    // Angka simulasi dan gaya nggak pernah tampil bareng.
+    assert!(h.query_by_label("Solid line").is_none());
     shot(&mut h, "simulate-form.png");
+    h.get_by_label("Style").click();
+    h.run_steps(3);
+    assert_eq!(h.query_all_by_label("Slots").count(), 0);
+    assert!(h.query_by_label("Solid line").is_some());
+    shot(&mut h, "simulate-style.png");
+    h.get_by_label("Simulation").click();
+    h.run_steps(3);
+    assert!(h.query_all_by_label("Slots").count() > 0);
     let e = h.state_mut().editor.get_mut(db).unwrap();
     e.sim = Some(Sim { copies: 6, ..Role::Database.defaults() });
     h.run_steps(300);

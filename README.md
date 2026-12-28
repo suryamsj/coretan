@@ -47,7 +47,7 @@ balik CDN, dan pelacakan perjalanan. Titik lemahnya beda-beda.
 - Geser bebannya dari 1 sampai 10.000 request per detik. Tiap komponen nampilin seberapa sibuk, 1% yang
   paling lambat, dan yang antre. Titik merah di garis itu request yang gagal.
 - Tombol "Find the limit" nyari beban tertinggi yang masih kuat, dan komponen yang pertama nyerah.
-- Klik satu komponen buat ngatur peran, jumlah salinan, slot, waktu kerja, atau isi cache-nya. Hasilnya
+- Klik satu komponen, terus di tab **Simulation** atur peran, jumlah salinan, slot, waktu kerja, atau isi cache-nya. Hasilnya
   langsung kelihatan, simulasinya nggak perlu diulang.
 - Perannya ditebak dari logo, nama, dan bentuknya. Yang tebakannya salah tinggal diganti.
 
