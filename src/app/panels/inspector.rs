@@ -348,6 +348,9 @@ impl App {
         {
             ui.push_id(e.id, |ui| self.lanes_form(ui, e, t));
         }
+        if !sel.is_empty() && sel.iter().all(|e| e.connector().is_some()) {
+            self.relation_row(ui, &sel[0], t);
+        }
         form.color(ui);
         if shapes {
             form.fill(ui);
@@ -387,6 +390,32 @@ impl App {
         self.editor.edit_selection(&styles, &connectors);
         if let Some(c) = act {
             self.run(&ui.ctx().clone(), c);
+        }
+    }
+
+    /// Relasi siap pakai; kedua ujungnya langsung terisi sesuai notasi bakunya.
+    fn relation_row(&mut self, ui: &mut Ui, e: &Element, t: &Theme) {
+        let now = e.connector().and_then(|c| Relation::of(c, e.style.dash));
+        let mut picked = None;
+        row(ui, "Relation", t, |ui| {
+            let combo = ComboBox::from_id_salt("relation").width(ui.available_width()).height(520.0);
+            let combo = combo.selected_text(now.map_or(tr("Choose..."), |r| tr(r.label)));
+            let r = combo.show_ui(ui, |ui| {
+                for n in Notation::ALL {
+                    ui.label(RichText::new(tr(n.label())).size(12.0).color(t.muted));
+                    for r in RELATIONS.iter().filter(|r| r.notation == n) {
+                        ui.push_id(n.label(), |ui| {
+                            if ui.selectable_label(now == Some(r), tr(r.label)).clicked() {
+                                picked = Some(r);
+                            }
+                        });
+                    }
+                }
+            });
+            name(ui, r.response.id, "Relation");
+        });
+        if let Some(r) = picked {
+            self.editor.set_relation(r);
         }
     }
 

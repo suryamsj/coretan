@@ -103,3 +103,60 @@ fn screenshot_end_labels() {
     h.run_steps(3);
     shot(&mut h, "ends.png");
 }
+
+#[test]
+fn relations_follow_their_notation() {
+    let mut h = harness(Doc::default());
+    let (_, _, id) = linked(&mut h, pos2(420.0, 0.0), (Head::None, Head::Arrow));
+    h.state_mut().editor.selection = vec![id];
+    for r in RELATIONS {
+        h.state_mut().editor.set_relation(r);
+        h.run_steps(1);
+        let e = h.state().editor.get(id).unwrap().clone();
+        // Garis polos sengaja nggak ditebak sebagai asosiasi.
+        let shown = Relation::of(e.connector().unwrap(), e.style.dash);
+        assert!(shown == Some(r) || r.label == "Association", "{r:?} terbaca {shown:?}");
+    }
+    let pick = |h: &mut H, n: Notation, label: &str| {
+        let r = RELATIONS.iter().find(|r| r.notation == n && r.label == label).unwrap();
+        h.state_mut().editor.set_relation(r);
+        let c = con(h, id);
+        ((c.a.head, c.b.head), c.ends)
+    };
+    assert_eq!(pick(&mut h, Notation::Class, "Composition").0, (Head::Diamond, Head::None));
+    let (heads, ends) = pick(&mut h, Notation::Uml, "One to many");
+    assert_eq!((heads, ends), ((Head::Diamond, Head::None), ["1".into(), "0..*".into()]));
+    let (heads, ends) = pick(&mut h, Notation::Erd, "Many to many");
+    assert_eq!((heads, ends), ((Head::ZeroMany, Head::ZeroMany), Default::default()));
+}
+
+#[test]
+fn relation_is_picked_from_the_panel() {
+    let mut h = harness(Doc::default());
+    let (_, _, id) = linked(&mut h, pos2(420.0, 0.0), (Head::None, Head::Arrow));
+    h.state_mut().editor.selection = vec![id];
+    h.run_steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Relation").click();
+    h.run_steps(3);
+    h.query_all_by_label("One to many").next().unwrap().click();
+    h.run_steps(3);
+    let c = con(&h, id);
+    assert_eq!((c.a.head, c.b.head), (Head::One, Head::ZeroMany));
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Relation").click();
+    h.run_steps(3);
+    shot(&mut h, "relation-menu.png");
+}
+
+#[test]
+fn screenshot_crows_feet() {
+    let mut doc = Doc::default();
+    let text = "erDiagram\nA ||--|| B : satu-satu\nA ||--o{ C : satu-banyak\nA |o--|{ D : opsional\nE }o--o{ F : banyak-banyak";
+    let read = |s: &str| crate::formats::text::read(s).unwrap().unwrap().elements(&Style::default());
+    doc.pages[0].elements = read(text);
+    let written = mermaid::write(&doc.pages[0].elements).unwrap().text;
+    for mark in ["||--||", "||--o{", "|o--|{", "}o--o{"] {
+        assert!(written.contains(mark), "{mark}: {written}");
+    }
+    let h = harness(doc);
+    std::fs::write(shots().join("crows-feet.png"), h.state().render_png(false, true).unwrap()).unwrap();
+}

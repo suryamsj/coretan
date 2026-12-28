@@ -135,7 +135,7 @@ fn arrow(l: &Link) -> (String, bool) {
         (a, b) = (b, a);
     }
     let mark = |h: Head, plain: &'static str| match h {
-        Head::None => "",
+        Head::None | Head::One | Head::ZeroOne => "",
         Head::Dot => "o",
         Head::Diamond | Head::OpenDiamond => "x",
         _ => plain,
@@ -289,8 +289,14 @@ fn er(p: Page) -> Written {
         out += "    }\n";
     }
     for l in &p.links {
-        let a = if l.c.a.head == Head::Many { "}o" } else { "||" };
-        let b = if l.c.b.head == Head::Many { "o{" } else { "||" };
+        // Tandanya dibaca dari garis ke tabel, jadi sisi kiri dan kanannya bercermin.
+        let mark = |h: Head| match h {
+            Head::ZeroOne => ["|o", "o|"],
+            Head::OneMany => ["}|", "|{"],
+            Head::ZeroMany | Head::Many => ["}o", "o{"],
+            _ => ["||", "||"],
+        };
+        let (a, b) = (mark(l.c.a.head)[0], mark(l.c.b.head)[1]);
         let line = if l.elem.style.dash == Dash::Solid { "--" } else { ".." };
         let _ = writeln!(out, "    {} {a}{line}{b} {} : {}", names[&l.a], names[&l.b], quoted(&l.elem.text));
     }

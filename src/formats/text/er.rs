@@ -23,7 +23,12 @@ fn table(d: &mut Diagram, names: &mut Vec<String>, raw: &str) -> usize {
 }
 
 fn head(mark: &str) -> Head {
-    if mark.contains(['{', '}']) { Head::Many } else { Head::None }
+    match (mark.contains(['{', '}']), mark.contains('o')) {
+        (true, true) => Head::ZeroMany,
+        (true, false) => Head::OneMany,
+        (false, true) => Head::ZeroOne,
+        (false, false) => Head::One,
+    }
 }
 
 /// `CUSTOMER ||--o{ ORDER : places`

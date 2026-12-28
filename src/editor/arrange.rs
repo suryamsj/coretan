@@ -133,6 +133,18 @@ impl Editor {
         }
     }
 
+    /// Pasang relasi baku ke semua konektor terpilih.
+    pub fn set_relation(&mut self, r: &Relation) {
+        let ids = self.selection.clone();
+        for e in self.elems_mut().iter_mut().filter(|e| ids.contains(&e.id)) {
+            let mut dash = e.style.dash;
+            if let Some(c) = e.connector_mut() {
+                r.apply(c, &mut dash);
+                e.style.dash = dash;
+            }
+        }
+    }
+
     pub fn set_sketch_all(&mut self, level: u8) {
         self.style.sketch = level;
         let font = if level == 0 { Font::Sans } else { Font::Hand };

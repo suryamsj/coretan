@@ -85,9 +85,27 @@ fn head(out: &mut Vec<Prim>, st: &Style, kind: Head, tip: Pos2, dir: Vec2) {
             width: st.width,
             color: st.stroke,
         }),
-        Head::Many => {
+        // Notasi crow's foot: yang terdekat ke shape tanda terbanyaknya, di luarnya tanda tersedikitnya.
+        Head::One | Head::ZeroOne | Head::Many | Head::OneMany | Head::ZeroMany => {
             let t = tip + dir * 2.0;
-            for side in [0.55, -0.55] {
+            let foot = matches!(kind, Head::Many | Head::OneMany | Head::ZeroMany);
+            let bars: &[f32] = match kind {
+                Head::One => &[0.55, 0.95],
+                Head::ZeroOne => &[0.55],
+                Head::OneMany => &[1.4],
+                _ => &[],
+            };
+            for back in bars {
+                let pts = vec![at(*back, 0.5), at(*back, -0.5)];
+                out.push(Prim::Stroke { pts, closed: false, width: st.width, color: st.stroke });
+            }
+            if matches!(kind, Head::ZeroOne | Head::ZeroMany) {
+                let (c, r) = (at(if foot { 1.55 } else { 1.0 }, 0.0), s * 0.35);
+                let ring: Vec<Pos2> = (0..20).map(|i| c + Vec2::angled(i as f32 / 20.0 * TAU) * r).collect();
+                out.push(Prim::fill(ring.clone(), Paint::Paper));
+                out.push(Prim::Stroke { pts: ring, closed: true, width: st.width, color: st.stroke });
+            }
+            for side in [0.55, -0.55].into_iter().filter(|_| foot) {
                 let pts = vec![at(1.2, 0.0), t + n * (s * side)];
                 out.push(Prim::Stroke { pts, closed: false, width: st.width, color: st.stroke });
             }

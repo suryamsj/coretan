@@ -205,7 +205,11 @@ fn shape_kind(c: &Cell) -> ShapeKind {
 fn arrow_head(c: &Cell, k: &str, fill: &str, default: &str) -> Head {
     let hollow = c.get(fill) == Some("0");
     match c.get(k).unwrap_or(default) {
-        "none" | "" | "ERone" | "ERmandOne" | "ERzeroToOne" | "dash" | "cross" => Head::None,
+        "none" | "" | "dash" | "cross" => Head::None,
+        "ERone" | "ERmandOne" => Head::One,
+        "ERzeroToOne" => Head::ZeroOne,
+        "ERoneToMany" => Head::OneMany,
+        "ERzeroToMany" => Head::ZeroMany,
         "block" | "blockThin" if hollow => Head::Hollow,
         "classic" | "classicThin" | "block" | "blockThin" => Head::Triangle,
         "diamond" | "diamondThin" => Head::Diamond,

@@ -97,8 +97,8 @@ fn states_er_and_mindmap() {
         "erDiagram\nCUSTOMER ||--o{ ORDER : places\nCUSTOMER {\nstring name PK \"the name\"\nint age\n}\nORDER }|..|| ITEM : has",
     );
     assert_eq!(d.nodes[0].text, "CUSTOMER\nname: string PK\nage: int");
-    assert_eq!(d.links[0].heads, (Head::None, Head::Many));
-    assert_eq!(d.links[1].heads.0, Head::Many);
+    assert_eq!(d.links[0].heads, (Head::One, Head::ZeroMany));
+    assert_eq!(d.links[1].heads, (Head::OneMany, Head::One));
     let d = ok("mindmap\n  root((Akar))\n    A\n      A1\n    B\n");
     assert_eq!(texts(&d), ["Akar", "A", "A1", "B"]);
     assert_eq!(pairs(&d)[1], (Spot::Node(1), Spot::Node(2)));
