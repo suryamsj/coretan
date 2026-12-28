@@ -10,11 +10,8 @@ mod press;
 use crate::domain::ShapeKind;
 use crate::editor::{Editor, Tool};
 use crate::render::Textures;
-use egui::{Key, Modifiers, Pos2, Rect, Sense, Ui, Vec2, vec2};
+use egui::{Key, Modifiers, Pos2, Rect, Sense, Ui, Vec2};
 use gestures::Drag;
-
-/// Lebar daerah di pinggir kanvas yang jadi milik tepi sidebar.
-const SIDEBAR_GRAB: f32 = 4.0;
 
 #[derive(Default)]
 pub struct Canvas {
@@ -62,13 +59,13 @@ impl Canvas {
     }
 
     pub fn show(&mut self, ui: &mut Ui, ed: &mut Editor, look: Look) {
-        // Pinggirnya disisakan supaya tepi sidebar gampang dipegang.
-        let area = ed.viewport.shrink2(vec2(SIDEBAR_GRAB, 0.0));
-        let resp = ui.interact(area, ui.scope_id().with("canvas"), Sense::click_and_drag());
-        ui.advance_cursor_after_rect(ed.viewport);
+        let resp = ui.interact(ed.canvas, ui.scope_id().with("canvas"), Sense::click_and_drag());
+        ui.advance_cursor_after_rect(ed.canvas);
         let ctx = ui.ctx().clone();
         let input = Pointer::read(ui);
-        let over = resp.contains_pointer();
+        // Di dekat tepi panel, egui masih menganggap kanvas di baliknya kena kursor.
+        let on_top = |p: Pos2| ctx.layer_id_at(p).is_none_or(|l| l == ui.layer_id());
+        let over = resp.contains_pointer() && input.pos.is_none_or(on_top);
         let hover = input.pos.filter(|_| over);
         let panning = input.space && ed.editing.is_none() && !ctx.egui_wants_keyboard_input();
 
@@ -76,7 +73,7 @@ impl Canvas {
             self.navigate(ui, ed, &input);
         }
         if !input.down {
-            self.drop_from_palette(ed, input.pos);
+            self.drop_from_palette(ed, input.pos.filter(|p| on_top(*p)));
         }
         if let Some(p) = input.pos {
             if input.pressed && over {
@@ -99,6 +96,7 @@ impl Canvas {
         }
 
         ed.fit_texts(&ctx);
+        ed.settle(&self.held());
         ed.refresh_scene(&ctx);
         if std::mem::take(&mut ed.fit_next) {
             ed.fit(false);
@@ -131,10 +129,11 @@ impl Canvas {
 
     fn drop_from_palette(&mut self, ed: &mut Editor, pos: Option<Pos2>) {
         let Some(k) = self.palette_drag.take() else { return };
-        let Some(p) = pos.filter(|p| ed.viewport.contains(*p)) else { return };
+        let Some(p) = pos.filter(|p| ed.canvas.contains(*p)) else { return };
         let size = k.default_size();
         let min = ed.snapped(ed.view().to_world(p) - size / 2.0);
         let id = ed.add_shape(k, Rect::from_min_size(min, size));
+        ed.drop_into_stack(id);
         ed.selection = vec![id];
         ed.tool = Tool::Select;
     }

@@ -8,7 +8,7 @@ impl Canvas {
     /// Cari garis sejajar dengan tepi/tengah elemen lain. Hasilnya geseran per sumbu, kalau ada.
     pub fn align_guides(&mut self, ed: &Editor, moving: Rect, skip: &[Id]) -> (Option<f32>, Option<f32>) {
         let tol = 6.0 / ed.view().zoom;
-        let screen = ed.viewport;
+        let screen = ed.canvas;
         let v = ed.view();
         let mut best = [(tol, 0.0f32, Rect::NOTHING), (tol, 0.0, Rect::NOTHING)];
         for e in ed.elems() {

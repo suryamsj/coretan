@@ -111,6 +111,7 @@ pub fn read(v: &Value) -> Result<Imported, String> {
             angle: norm_angle(num(e, "angle")),
             image: None,
             step: None,
+            stack: None,
             kind: shape(ShapeKind::Rect),
         };
         let pts = || -> Vec<Pos2> {

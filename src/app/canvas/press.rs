@@ -42,6 +42,7 @@ impl Canvas {
             Tool::Shape(ShapeKind::Text) => {
                 let at = p - vec2(0.0, ed.style.font_size * 0.6);
                 let id = ed.add_shape(ShapeKind::Text, Rect::from_min_size(at, vec2(4.0, 25.0)));
+                ed.drop_into_stack(id);
                 ed.start_edit(id);
             }
             Tool::Shape(k) => {

@@ -12,6 +12,7 @@ mod layout;
 mod present;
 mod routing;
 mod screenshots;
+mod stacks;
 mod tables;
 
 pub use crate::app::{App, Pending};
@@ -109,6 +110,7 @@ pub fn demo() -> Doc {
             angle: 0.0,
             image: None,
             step: None,
+            stack: None,
             kind,
         });
         n

@@ -18,7 +18,7 @@ impl Editor {
         let whole = self.selection.len() < 2;
         let ids: Vec<Id> =
             self.elems().iter().filter(|e| whole || self.selection.contains(&e.id)).map(|e| e.id).collect();
-        let (units, links) = self.connected_units(&self.with_groups(&ids));
+        let (units, links) = self.connected_units(&self.page_ref().with_contents(&self.with_groups(&ids)));
         if links.is_empty() {
             return false;
         }
@@ -41,13 +41,18 @@ impl Editor {
                 e.map_points(|p| p + by);
             }
         }
+        // Garis ke isi kotak nggak cocok dengan jalur yang dihitung dari tepi kotaknya.
+        let boxed: Vec<Id> =
+            self.elems().iter().filter_map(|e| e.stack.as_ref()).flat_map(|s| s.items.clone()).collect();
         for ((id, _), track) in links.iter().zip(done.tracks) {
             let Some(c) = self.get_mut(*id).and_then(|e| e.connector_mut()) else { continue };
+            let inner = |b: Option<Bind>| b.is_some_and(|b| boxed.contains(&b.id));
+            let inner = inner(c.a.bind) || inner(c.b.bind);
             // Ujung di baris tabel sudah punya tempat sendiri; sisinya dipilih lagi dari posisi barunya.
             let rows = c.a.bind.is_some_and(|b| b.row.is_some()) || c.b.bind.is_some_and(|b| b.row.is_some());
-            c.via = if rows { vec![] } else { track.via.iter().map(|p| *p + offset).collect() };
+            c.via = if rows || inner { vec![] } else { track.via.iter().map(|p| *p + offset).collect() };
             for (end, side) in [(&mut c.a, track.sides.0), (&mut c.b, track.sides.1)] {
-                end.bind = end.bind.map(|b| Bind { side: b.row.is_none().then_some(side), ..b });
+                end.bind = end.bind.map(|b| Bind { side: (b.row.is_none() && !inner).then_some(side), ..b });
             }
         }
         true
@@ -57,7 +62,20 @@ impl Editor {
     #[allow(clippy::type_complexity)]
     fn connected_units(&self, ids: &[Id]) -> (Vec<Unit>, Vec<(Id, (usize, usize))>) {
         let elems: Vec<&Element> = self.elems().iter().filter(|e| ids.contains(&e.id)).collect();
-        let key = |e: &Element| e.group.unwrap_or(e.id);
+        // Kotak auto layout bergerak utuh, jadi isinya diwakili kotak terluarnya.
+        let mut outer: HashMap<Id, Id> = HashMap::new();
+        for e in &elems {
+            if let Some(s) = &e.stack {
+                outer.extend(s.items.iter().map(|i| (*i, e.id)));
+            }
+        }
+        let key = |e: &Element| {
+            let mut id = e.id;
+            while let Some(o) = outer.get(&id) {
+                id = *o;
+            }
+            self.get(id).and_then(|e| e.group).unwrap_or(id)
+        };
         let keys: HashMap<Id, Id> =
             elems.iter().filter(|e| e.geo().is_some() && !e.is_lifeline()).map(|e| (e.id, key(e))).collect();
         let ends = |e: &Element| {

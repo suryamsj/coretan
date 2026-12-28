@@ -40,6 +40,7 @@ impl Board {
             angle: 0.0,
             image: None,
             step: None,
+            stack: None,
             kind,
         });
         id

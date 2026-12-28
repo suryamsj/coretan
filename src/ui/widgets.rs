@@ -3,7 +3,8 @@ use super::icons::{self, Icon};
 use super::theme::Theme;
 use crate::lang::tr;
 use egui::{
-    Button, Color32, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
+    Align2, Button, Color32, FontId, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, vec2,
 };
 
 /// Nama untuk screen reader.
@@ -25,11 +26,24 @@ pub struct IconButton<'a> {
     pub size: Vec2,
     /// Dengan alas, supaya kelihatan sebagai satu baris pilihan.
     pub filled: bool,
+    /// Bagian dari satu jalur pilihan, yang alasnya sudah dilukis.
+    segment: bool,
+    /// Nyala, tapi bukan alat yang lagi dipegang: cukup diberi warna tipis.
+    tint: bool,
 }
 
 impl<'a> IconButton<'a> {
     pub fn new(icon: Icon, name: &'a str) -> Self {
-        Self { icon, name, key: "", on: false, size: vec2(34.0, 30.0), filled: false }
+        Self {
+            icon,
+            name,
+            key: "",
+            on: false,
+            size: vec2(34.0, 30.0),
+            filled: false,
+            segment: false,
+            tint: false,
+        }
     }
     pub fn key(mut self, key: &'a str) -> Self {
         self.key = key;
@@ -48,32 +62,57 @@ impl<'a> IconButton<'a> {
         self
     }
 
+    pub fn tinted(mut self, on: bool) -> Self {
+        self.tint = on;
+        self
+    }
+
     pub fn show(self, ui: &mut Ui, t: &Theme) -> Response {
         let label = tr(self.name);
         let (r, resp) = ui.allocate_exact_size(self.size, Sense::click_and_drag());
-        let bg = match (self.on, resp.hovered(), self.filled) {
-            (true, ..) => t.accent,
-            (_, true, _) => t.line,
-            (_, _, true) => t.raised,
-            _ => Color32::TRANSPARENT,
+        let hot = resp.hovered();
+        let (bg, ink) = match (self.on, self.tint) {
+            (true, _) if self.segment => (t.panel, t.text),
+            (true, _) => (t.text, t.panel),
+            (_, true) => (t.tint, t.accent),
+            _ if self.segment => (Color32::TRANSPARENT, if hot { t.text } else { t.muted }),
+            _ if hot => (t.line, t.text),
+            _ if self.filled => (t.raised, t.text),
+            _ => (Color32::TRANSPARENT, t.text),
         };
-        ui.painter().rect_filled(r, 7.0, bg);
-        if resp.has_focus() {
-            ui.painter().rect_stroke(r, 7.0, Stroke::new(1.5, t.accent), StrokeKind::Inside);
-        }
-        let side = (self.size.min_elem() * 0.5).max(15.0);
+        cell(ui, r, bg, self.segment && self.on, resp.has_focus(), t);
+        let side = (self.size.min_elem() * 0.46).max(14.0);
         let area = Rect::from_center_size(r.center(), Vec2::splat(side));
-        icons::paint(ui.painter(), self.icon, area, if self.on { t.paper } else { t.text });
-        resp.widget_info(|| WidgetInfo::selected(Role::Button, true, self.on, label));
+        icons::paint(ui.painter(), self.icon, area, ink);
+        resp.widget_info(|| WidgetInfo::selected(Role::Button, true, self.on || self.tint, label));
         let tip = if self.key.is_empty() { label.to_owned() } else { format!("{label}  ({})", self.key) };
         resp.on_hover_text(tip)
     }
 }
 
-const GAP: f32 = 4.0;
+fn cell(ui: &Ui, r: Rect, bg: Color32, outlined: bool, focus: bool, t: &Theme) {
+    let line = match (focus, outlined) {
+        (true, _) => Stroke::new(1.5, t.accent),
+        (_, true) => Stroke::new(1.0, t.line),
+        _ => Stroke::NONE,
+    };
+    ui.painter().rect(r, 8.0, bg, line, StrokeKind::Inside);
+}
 
-fn share_width(ui: &Ui, n: usize) -> f32 {
-    ((ui.available_width() - GAP * (n - 1) as f32) / n as f32).floor()
+/// Satu jalur berisi `n` pilihan sama lebar.
+fn track(ui: &mut Ui, n: usize, t: &Theme, mut add: impl FnMut(&mut Ui, usize, Vec2)) {
+    const PAD: f32 = 2.0;
+    let full = vec2(ui.available_width(), 30.0);
+    let (r, _) = ui.allocate_exact_size(full, Sense::hover());
+    ui.painter().rect_filled(r, 9.0, t.raised);
+    let size = vec2((r.width() - PAD * 2.0) / n as f32, r.height() - PAD * 2.0);
+    let inner = egui::UiBuilder::new().max_rect(r.shrink(PAD));
+    ui.scope_builder(inner, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            (0..n).for_each(|i| add(ui, i, size));
+        });
+    });
 }
 
 /// Pilihan berupa ikon, dibagi rata selebar panel. Return pilihan baru kalau diklik.
@@ -83,51 +122,74 @@ pub fn icon_choices<T: Copy + PartialEq>(
     cur: Option<T>,
     t: &Theme,
 ) -> Option<T> {
-    let size = vec2(share_width(ui, opts.len()), 28.0);
     let mut picked = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = GAP;
-        for (v, icon, name) in opts {
-            let b = IconButton::new(*icon, name).on(cur == Some(*v)).size(size).filled();
-            if b.show(ui, t).clicked() {
-                picked = Some(*v);
-            }
+    track(ui, opts.len(), t, |ui, i, size| {
+        let (v, icon, name) = opts[i];
+        let mut b = IconButton::new(icon, name).on(cur == Some(v)).size(size);
+        b.segment = true;
+        if b.show(ui, t).clicked() {
+            picked = Some(v);
         }
     });
     picked
 }
 
 /// Sama seperti `icon_choices`, untuk pilihan yang lebih jelas sebagai tulisan.
-pub fn text_choices<T: Copy + PartialEq>(ui: &mut Ui, opts: &[(T, &str)], cur: Option<T>) -> Option<T> {
-    let size = vec2(share_width(ui, opts.len()), 28.0);
+pub fn text_choices<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    opts: &[(T, &str)],
+    cur: Option<T>,
+    t: &Theme,
+) -> Option<T> {
     let mut picked = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = GAP;
-        ui.spacing_mut().button_padding.x = 2.0;
-        for (v, name) in opts {
-            let text = RichText::new(*name).size(12.5);
-            let b = Button::selectable(cur == Some(*v), text).frame_when_inactive(true).min_size(size);
-            if ui.add(b).clicked() {
-                picked = Some(*v);
-            }
+    track(ui, opts.len(), t, |ui, i, size| {
+        let (v, name) = opts[i];
+        let on = cur == Some(v);
+        let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+        cell(ui, r, if on { t.panel } else { Color32::TRANSPARENT }, on, resp.has_focus(), t);
+        let ink = if on || resp.hovered() { t.text } else { t.muted };
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, name, FontId::proportional(12.5), ink);
+        resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
+        if resp.clicked() {
+            picked = Some(v);
         }
     });
     picked
 }
 
-pub const SWATCH: f32 = 21.0;
+/// Baris pengaturan: nama di kiri, isinya di kanan.
+pub fn row<R>(ui: &mut Ui, label: &str, t: &Theme, add: impl FnOnce(&mut Ui) -> R) -> R {
+    const LABEL: f32 = 58.0;
+    ui.add_space(3.0);
+    let top = ui.cursor().min;
+    let width = ui.available_width();
+    let text = RichText::new(tr(label)).size(12.0).color(t.muted);
+    let left = Rect::from_min_size(top + vec2(0.0, 5.0), vec2(LABEL, 20.0));
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut side = ui.new_child(egui::UiBuilder::new().max_rect(left).layout(layout).id_salt(label));
+    side.add(egui::Label::new(text).truncate());
+    let right = Rect::from_min_size(top + vec2(LABEL + 6.0, 0.0), vec2(width - LABEL - 6.0, 0.0));
+    let out = ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
+        ui.set_width(right.width());
+        ui.vertical(add).inner
+    });
+    out.inner
+}
+
+pub const SWATCH: f32 = 18.0;
 
 /// Kotak warna; `None` = tanpa warna.
 pub fn swatch(ui: &mut Ui, color: Option<Color32>, on: bool, name: &str, t: &Theme) -> bool {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(SWATCH), Sense::click());
-    let inner = r.shrink(3.0);
-    ui.painter().rect(inner, 4.0, color.unwrap_or(t.paper), Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let (c, radius) = (r.center(), SWATCH / 2.0 - 3.0);
+    ui.painter().circle(c, radius, color.unwrap_or(t.panel), Stroke::new(1.0, t.line));
     if color.is_none() {
-        ui.painter().line_segment([inner.left_bottom(), inner.right_top()], Stroke::new(1.5, t.guide));
+        let d = Vec2::splat(radius * 0.7) * vec2(1.0, -1.0);
+        ui.painter().line_segment([c - d, c + d], Stroke::new(1.5, t.guide));
     }
     if on || resp.hovered() || resp.has_focus() {
-        let c = if on { t.accent } else { t.muted };
-        ui.painter().rect_stroke(r, 6.0, Stroke::new(1.5, c), StrokeKind::Inside);
+        let ring = if on { t.text } else { t.muted };
+        ui.painter().circle_stroke(c, SWATCH / 2.0 - 0.75, Stroke::new(1.5, ring));
     }
     resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
     resp.on_hover_text(name).clicked()

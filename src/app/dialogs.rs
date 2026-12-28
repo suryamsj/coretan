@@ -54,7 +54,7 @@ impl App {
         if !ed.elems().is_empty() || ed.tool != Tool::Select || !self.canvas.is_idle() || self.has_dialog() {
             return;
         }
-        let at = ed.viewport.center() + vec2(0.0, 40.0);
+        let at = ed.canvas.center() + vec2(0.0, 40.0);
         let area = Area::new(Id::unique("starters")).order(Order::Middle).pivot(Align2::CENTER_TOP);
         let picked = area.fixed_pos(at).show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -142,8 +142,9 @@ fn shortcut_list(ui: &mut Ui) -> bool {
         (tr("Scroll, Space+drag").into(), "Pan"),
         (trf("Pinch or {}scroll", &[&cmd]), "Zoom"),
         (tr("Shift while dragging").into(), "Keep proportions, lock the angle"),
+        (tr("Drag into an auto layout box").into(), "Add to it, or change the order"),
         (tr("Alt+drag").into(), "Drag out a copy"),
-        (trf("{}drag", &[&cmd]), "Ignore snapping and attaching"),
+        (trf("{}drag", &[&cmd]), "Ignore snapping, attaching, and auto layout"),
         (tr("Drag a sidebar edge").into(), "Resize it; double-click hides it"),
     ];
     ui.set_width(460.0);

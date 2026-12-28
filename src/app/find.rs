@@ -30,7 +30,7 @@ impl App {
         let hits = self.editor.find_text(&find.text);
         find.at = find.at.min(hits.len().saturating_sub(1));
         let (mut step, mut close, mut changed) = (0, false, false);
-        let place = self.editor.viewport.right_top() + vec2(-12.0, 12.0);
+        let place = self.editor.viewport.right_top();
         let area = Area::new(Id::unique("find")).order(Order::Middle).pivot(Align2::RIGHT_TOP);
         area.fixed_pos(place).show(ctx, |ui| {
             Frame::popup(ui.style()).inner_margin(8).show(ui, |ui| {

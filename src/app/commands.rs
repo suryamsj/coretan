@@ -50,6 +50,8 @@ impl App {
             Command::Undo | Command::Redo | Command::Cut | Command::Copy if typing => true,
             Command::Undo => ed.can_undo(),
             Command::Redo => ed.can_redo(),
+            Command::AutoLayout => ed.selected().any(crate::domain::stackable),
+            Command::RemoveAutoLayout => ed.selected().any(|e| e.stack.is_some()),
             Command::TidyDown | Command::TidyAcross => ed.elems().iter().any(|e| e.connector().is_some()),
             Command::SaveTemplate => self.library.is_some() && !ed.elems().is_empty(),
             Command::CopyImage | Command::CopyMermaid => !ed.elems().is_empty(),
@@ -142,6 +144,10 @@ impl App {
             Command::ExportPdf => self.export_pdf(ctx),
             Command::Present => self.start_show(ctx, false),
             Command::PresentSteps => self.start_show(ctx, true),
+            Command::AutoLayout => {
+                self.editor.wrap_in_stack();
+            }
+            Command::RemoveAutoLayout => ed.unstack(),
             Command::TidyDown => self.tidy(Flow::Down),
             Command::TidyAcross => self.tidy(Flow::Right),
         }

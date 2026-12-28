@@ -271,6 +271,7 @@ impl Diagram {
             angle: 0.0,
             image: None,
             step: None,
+            stack: None,
             kind,
         };
         let (mut boxes, mut shapes, mut links) = (vec![], vec![], vec![]);
