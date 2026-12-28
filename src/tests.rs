@@ -1,0 +1,463 @@
+use crate::app::{App, Pending, Recovery, Tool};
+use crate::geom;
+use crate::model::*;
+use egui::{Event, Key, Modifiers, Pos2, Rect, Vec2, pos2, vec2};
+use egui_kittest::{Harness, kittest::Queryable};
+
+type H = Harness<'static, App>;
+
+fn harness(doc: Doc) -> H {
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 820.0))
+        .with_step_dt(1.0 / 60.0)
+        // Harness nggak punya font sistem untuk simbol seperti Command.
+        .allow_missing_glyphs()
+        .build_eframe(move |cc| App::new(&cc.egui_ctx, doc));
+    h.run_steps(3);
+    h
+}
+
+fn at(h: &H, p: Pos2) -> Pos2 {
+    h.state().view().to_screen(p)
+}
+
+fn drag(h: &mut H, a: Pos2, b: Pos2) {
+    let (a, b) = (at(h, a), at(h, b));
+    h.hover_at(a);
+    h.step();
+    h.drag_at(a);
+    h.step();
+    for i in 1..=4 {
+        h.hover_at(a.lerp(b, i as f32 / 4.0));
+        h.step();
+    }
+    h.drop_at(b);
+    h.run_steps(2);
+}
+
+fn click(h: &mut H, p: Pos2) {
+    let p = at(h, p);
+    h.hover_at(p);
+    h.step();
+    h.drag_at(p);
+    h.step();
+    h.drop_at(p);
+    h.step();
+}
+
+fn shape(h: &mut H, k: ShapeKind, x: f32, y: f32, w: f32, hh: f32) -> Id {
+    let id = h.state_mut().add_shape(k, Rect::from_min_size(pos2(x, y), vec2(w, hh)));
+    h.run_steps(2);
+    id
+}
+
+fn con(h: &H, id: Id) -> Connector {
+    h.state().get(id).unwrap().connector().unwrap().clone()
+}
+
+fn path(h: &H, id: Id) -> Vec<Pos2> {
+    h.state().scene.get(id).unwrap().path.clone()
+}
+
+fn tmp(name: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("coretan-test-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn bound(id: Id, side: Option<Side>, head: Head) -> End {
+    End { pos: Pos2::ZERO, bind: Some(Bind { id, side }), head }
+}
+
+#[test]
+fn elbow_never_cuts_through_its_shapes() {
+    let a = Rect::from_min_size(pos2(0.0, 0.0), vec2(120.0, 80.0));
+    let sides = [None, Some(Side::Top), Some(Side::Right), Some(Side::Bottom), Some(Side::Left)];
+    for (dx, dy) in [(260., 0.), (260., 200.), (0., 220.), (-300., 40.), (-240., -200.), (30., 180.), (190., -30.)] {
+        let b = a.translate(vec2(dx, dy));
+        for sa in sides {
+            for sb in sides {
+                let c = Connector {
+                    a: bound(1, sa, Head::None),
+                    b: bound(2, sb, Head::Arrow),
+                    route: Route::Elbow,
+                    via: vec![],
+                };
+                let (p, _) = geom::connector_path(&c, Some((ShapeKind::Rect, a)), Some((ShapeKind::Rect, b)));
+                let hits = |r: Rect| {
+                    let r = r.shrink(2.0);
+                    p.windows(2).any(|w| (0..=20).any(|i| r.contains(w[0].lerp(w[1], i as f32 / 20.0))))
+                };
+                assert!(!hits(a) && !hits(b), "{dx},{dy} {sa:?}->{sb:?}: {p:?}");
+                assert!(p.iter().all(|q| q.is_finite()));
+            }
+        }
+    }
+}
+
+#[test]
+fn geometry_is_finite_for_every_shape() {
+    for k in ShapeKind::ALL {
+        for size in [vec2(160.0, 90.0), vec2(10.0, 10.0), vec2(4.0, 300.0)] {
+            let r = Rect::from_min_size(pos2(5.0, 5.0), size);
+            let poly = geom::outline(*k, r);
+            assert!(poly.iter().all(|p| p.is_finite()), "{k:?}");
+            assert_eq!(geom::triangulate(&poly).len(), (poly.len() - 2) * 3, "{k:?}");
+            assert!(geom::inside(r.center(), &poly), "{k:?} {size:?}");
+        }
+    }
+}
+
+#[test]
+fn rejects_foreign_and_newer_files() {
+    assert!(Doc::from_json("{}").is_err());
+    let newer = Doc { coretan: 99, ..Doc::default() };
+    assert!(Doc::from_json(&newer.to_json()).unwrap_err().contains("newer"));
+}
+
+#[test]
+fn draw_undo_redo() {
+    let mut h = harness(Doc::default());
+    h.key_press(Key::R);
+    h.step();
+    assert!(h.state().tool == Tool::Shape(ShapeKind::Rounded));
+    drag(&mut h, pos2(0.0, 0.0), pos2(200.0, 100.0));
+    let (_, r) = h.state().elems()[0].shape().unwrap();
+    assert_eq!((r.min, r.max), (pos2(0.0, 0.0), pos2(200.0, 100.0)));
+    assert!(h.state().tool == Tool::Select && h.state().dirty);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert!(h.state().elems().is_empty() && !h.state().dirty);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    h.run_steps(2);
+    assert_eq!(h.state().elems().len(), 1);
+}
+
+#[test]
+fn arrow_binds_and_follows_moved_shape() {
+    let mut h = harness(Doc::default());
+    let a = shape(&mut h, ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0);
+    let b = shape(&mut h, ShapeKind::Rect, 300.0, 0.0, 100.0, 60.0);
+    h.key_press(Key::A);
+    h.step();
+    drag(&mut h, pos2(50.0, 30.0), pos2(350.0, 30.0));
+    let id = h.state().elems()[2].id;
+    let c = con(&h, id);
+    assert_eq!((c.a.bind.unwrap().id, c.b.bind.unwrap().id), (a, b));
+    let before = *path(&h, id).last().unwrap();
+    h.key_press(Key::Escape);
+    h.step();
+    // Shape kosong: tarik dari dalamnya.
+    drag(&mut h, pos2(330.0, 20.0), pos2(330.0, 220.0));
+    let moved = h.state().get(b).unwrap().shape().unwrap().1;
+    assert_eq!(moved.min.y, 200.0);
+    let after = *path(&h, id).last().unwrap();
+    assert!(after.distance(before) > 50.0);
+    assert!(geom::dist_polyline(after, &geom::outline(ShapeKind::Rect, moved), true) < 4.0);
+}
+
+#[test]
+fn arrow_snaps_to_side_anchor() {
+    let mut h = harness(Doc::default());
+    shape(&mut h, ShapeKind::Ellipse, 0.0, 0.0, 100.0, 60.0);
+    shape(&mut h, ShapeKind::Diamond, 300.0, 0.0, 100.0, 60.0);
+    h.state_mut().tool = Tool::Arrow;
+    drag(&mut h, pos2(100.0, 30.0), pos2(350.0, 0.0));
+    let c = con(&h, h.state().elems()[2].id);
+    assert_eq!(c.a.bind.unwrap().side, Some(Side::Right));
+    assert_eq!(c.b.bind.unwrap().side, Some(Side::Top));
+}
+
+#[test]
+fn deleting_shape_leaves_connector_in_place() {
+    let mut h = harness(Doc::default());
+    let a = shape(&mut h, ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0);
+    h.state_mut().quick_clone(a, Side::Right);
+    h.run_steps(2);
+    let id = h.state().elems()[2].id;
+    let end = path(&h, id)[0];
+    h.state_mut().selection = vec![a];
+    h.key_press(Key::Delete);
+    h.run_steps(2);
+    let c = con(&h, id);
+    assert!(c.a.bind.is_none() && c.b.bind.is_some());
+    assert!(path(&h, id)[0].distance(end) < 0.5);
+}
+
+#[test]
+fn quick_arrow_click_clones_and_connects() {
+    let mut h = harness(Doc::default());
+    let a = shape(&mut h, ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0);
+    h.state_mut().selection = vec![a];
+    h.step();
+    click(&mut h, pos2(122.0, 30.0));
+    h.step();
+    assert_eq!(h.state().elems().len(), 3);
+    let new = h.state().get(h.state().selection[0]).unwrap().shape().unwrap().1;
+    assert_eq!(new.min, pos2(180.0, 0.0));
+}
+
+#[test]
+fn double_click_edits_label() {
+    let mut h = harness(Doc::default());
+    let a = shape(&mut h, ShapeKind::Rect, 0.0, 0.0, 160.0, 80.0);
+    click(&mut h, pos2(80.0, 40.0));
+    click(&mut h, pos2(80.0, 40.0));
+    h.run_steps(2);
+    assert!(h.state().editing.is_some());
+    // Huruf shortcut nggak boleh ganti tool saat ngetik.
+    h.event(Event::Text("Router".into()));
+    h.key_press(Key::R);
+    h.run_steps(2);
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().get(a).unwrap().text, "Router");
+    assert!(h.state().tool == Tool::Select);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert_eq!(h.state().get(a).unwrap().text, "");
+}
+
+#[test]
+fn empty_text_element_disappears() {
+    let mut h = harness(Doc::default());
+    click(&mut h, pos2(0.0, 0.0));
+    click(&mut h, pos2(0.0, 0.0));
+    h.step();
+    assert!(h.state().editing.is_some());
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().elems().is_empty() && !h.state().can_undo());
+}
+
+#[test]
+fn resize_and_marquee_and_group() {
+    let mut h = harness(Doc::default());
+    let a = shape(&mut h, ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0);
+    let b = shape(&mut h, ShapeKind::Rect, 200.0, 0.0, 100.0, 60.0);
+    h.state_mut().selection = vec![a];
+    h.step();
+    drag(&mut h, pos2(104.0, 64.0), pos2(150.0, 120.0));
+    assert_eq!(h.state().get(a).unwrap().shape().unwrap().1.max, pos2(150.0, 120.0));
+    drag(&mut h, pos2(-60.0, -60.0), pos2(340.0, 160.0));
+    assert_eq!(h.state().selection, vec![a, b]);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::G);
+    h.step();
+    h.key_press(Key::Escape);
+    h.step();
+    click(&mut h, pos2(250.0, 1.0));
+    assert_eq!(h.state().selection.len(), 2);
+}
+
+#[test]
+fn copy_paste_keeps_connections_between_copies() {
+    let mut h = harness(Doc::default());
+    let a = shape(&mut h, ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0);
+    h.state_mut().quick_clone(a, Side::Right);
+    h.step();
+    h.state_mut().select_all();
+    h.event(Event::Copy);
+    h.step();
+    let text = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .expect("clipboard terisi");
+    h.event(Event::Paste(text));
+    h.run_steps(2);
+    let e = h.state().elems();
+    assert_eq!(e.len(), 6);
+    let c = e[5].connector().unwrap();
+    assert_eq!((c.a.bind.unwrap().id, c.b.bind.unwrap().id), (e[3].id, e[4].id));
+    let mut ids: Vec<_> = e.iter().map(|e| e.id).collect();
+    ids.dedup();
+    assert_eq!(ids.len(), 6);
+}
+
+#[test]
+fn align_and_distribute() {
+    let mut h = harness(Doc::default());
+    let ids: Vec<Id> = [(0.0, 0.0), (130.0, 40.0), (400.0, 90.0)]
+        .iter()
+        .map(|p| shape(&mut h, ShapeKind::Rect, p.0, p.1, 100.0, 50.0))
+        .collect();
+    h.state_mut().selection = ids.clone();
+    h.state_mut().align(true, -1);
+    h.state_mut().distribute(false);
+    let min: Vec<Pos2> = ids.iter().map(|i| h.state().get(*i).unwrap().shape().unwrap().1.min).collect();
+    assert_eq!(min, vec![pos2(0.0, 0.0), pos2(200.0, 0.0), pos2(400.0, 0.0)]);
+}
+
+#[test]
+fn save_open_export_and_guard() {
+    let dir = tmp("save");
+    let file = dir.join("a.coretan");
+    let mut h = harness(demo());
+    let before = h.state().doc.clone();
+    assert!(h.state_mut().save_to(&file));
+    let ctx = h.ctx.clone();
+    h.state_mut().request(&ctx, Pending::New);
+    h.run_steps(3);
+    assert!(h.state().elems().is_empty() && !h.state().dirty);
+    h.state_mut().open_path(&file);
+    h.run_steps(3);
+    assert_eq!(h.state().doc, before);
+    assert!(!h.state().dirty && !h.state().can_undo());
+
+    let svg = h.state().render_svg(false, true).unwrap();
+    assert!(svg.contains("API gateway") && !svg.contains("NaN"));
+    let png = h.state().render_png(false, true).unwrap();
+    std::fs::write(shots().join("export.png"), &png).unwrap();
+    std::fs::write(shots().join("export.svg"), &svg).unwrap();
+
+    // Ada perubahan: harus nanya dulu, bukan langsung buang.
+    h.state_mut().select_all();
+    h.state_mut().delete_selection();
+    h.run_steps(2);
+    h.state_mut().request(&ctx, Pending::New);
+    h.run_steps(2);
+    assert!(h.state().pending.is_some());
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    assert!(h.state().pending.is_none() && h.state().path.is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn recovery_restores_unsaved_work() {
+    let dir = tmp("recovery");
+    let mut h = harness(Doc::default());
+    h.state_mut().recovery = Recovery::open(&dir);
+    shape(&mut h, ShapeKind::Cloud, 0.0, 0.0, 100.0, 60.0);
+    eframe::App::on_exit(h.state_mut());
+    drop(h);
+    let mut h = harness(Doc::default());
+    h.state_mut().recovery = Recovery::open(&dir);
+    h.state_mut().restore();
+    h.run_steps(3);
+    assert_eq!(h.state().elems().len(), 1);
+    assert!(h.state().dirty);
+    drop(h);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn pages_and_undo_across_pages() {
+    let mut h = harness(Doc::default());
+    h.get_by_label("Add page").click();
+    h.run_steps(2);
+    assert_eq!((h.state().doc.pages.len(), h.state().page), (2, 1));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert_eq!((h.state().doc.pages.len(), h.state().page), (1, 0));
+}
+
+// ---- screenshot ----
+
+fn shots() -> std::path::PathBuf {
+    let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/shots");
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Diagram contoh yang nyentuh hampir semua fitur gambar.
+pub fn demo() -> Doc {
+    let mut n = 0;
+    let mut v: Vec<Element> = vec![];
+    let mut add = |kind, text: &str, f: &dyn Fn(&mut Style)| {
+        n += 1;
+        let mut style = Style::default();
+        f(&mut style);
+        v.push(Element { id: n, seed: n * 7919, group: None, style, text: text.into(), kind });
+        n
+    };
+    let s = |shape, x: f32, y: f32, w: f32, h: f32| Kind::Shape {
+        shape,
+        rect: Rect::from_min_size(pos2(x, y), Vec2::new(w, h)),
+        wrap: false,
+    };
+    let fill = |c: Rgb, fs: FillStyle| {
+        move |s: &mut Style| {
+            s.fill = Some(c);
+            s.fill_style = fs;
+        }
+    };
+    let user = add(s(ShapeKind::Actor, 0., 150., 50., 90.), "Customer", &|_| ());
+    let api = add(s(ShapeKind::Rounded, 160., 150., 170., 90.), "API gateway", &fill([210, 222, 255], FillStyle::Hachure));
+    let ok = add(s(ShapeKind::Diamond, 420., 130., 170., 130.), "Signed in?", &fill([255, 240, 173], FillStyle::Solid));
+    let db = add(s(ShapeKind::Cylinder, 700., 140., 130., 110.), "Orders", &fill([200, 240, 208], FillStyle::Cross));
+    let err = add(s(ShapeKind::Document, 425., 360., 160., 90.), "Login page", &fill([255, 214, 214], FillStyle::Solid));
+    let cloud = add(s(ShapeKind::Cloud, 670., 340., 190., 120.), "Payments", &fill([190, 236, 242], FillStyle::Solid));
+    add(s(ShapeKind::Card, 160., 330., 180., 140.), "orders\nid: uuid\ntotal: int\npaid: bool", &|s| {
+        s.sketch = 0;
+        s.font = Font::Mono;
+        s.font_size = 14.0;
+    });
+    add(s(ShapeKind::Text, 160., 60., 10., 10.), "Checkout flow", &|s| s.font_size = 32.0);
+    let mut c = |a, b, route, heads: (Head, Head), text: &str, f: &dyn Fn(&mut Style)| {
+        let k = Connector { a: bound(a, None, heads.0), b: bound(b, None, heads.1), route, via: vec![] };
+        add(Kind::Connector(k), text, &|s| {
+            s.font_size = 16.0;
+            f(s)
+        })
+    };
+    let arrow = (Head::None, Head::Arrow);
+    c(user, api, Route::Straight, arrow, "", &|_| ());
+    c(api, ok, Route::Elbow, arrow, "", &|_| ());
+    c(ok, db, Route::Elbow, arrow, "yes", &|_| ());
+    c(ok, err, Route::Elbow, (Head::None, Head::Triangle), "no", &|s| s.stroke = [201, 42, 42]);
+    c(err, api, Route::Curved, (Head::None, Head::Hollow), "", &|s| s.dash = Dash::Dashed);
+    c(db, cloud, Route::Elbow, (Head::Many, Head::Dot), "", &|_| ());
+    add(
+        Kind::Draw { pts: (0..60).map(|i| pos2(160. + i as f32 * 3.4, 108. + (i as f32 * 0.7).sin() * 4.)).collect() },
+        "",
+        &|s| s.stroke = [33, 85, 214],
+    );
+    Doc { coretan: FORMAT_VERSION, pages: vec![Page { name: "Checkout".into(), elements: v }] }
+}
+
+fn shot(h: &mut H, name: &str) {
+    h.render().unwrap().save(shots().join(name)).unwrap();
+}
+
+#[test]
+fn screenshots_light_and_dark() {
+    let mut h = harness(demo());
+    h.state_mut().fit(false);
+    h.state_mut().selection = vec![2];
+    h.run_steps(2);
+    shot(&mut h, "light.png");
+    h.get_by_label("Dark").click();
+    h.run_steps(3);
+    h.state_mut().selection = vec![12];
+    h.run_steps(2);
+    shot(&mut h, "dark.png");
+}
+
+#[test]
+fn screenshots_empty_and_clean() {
+    let mut h = harness(Doc::default());
+    shot(&mut h, "empty.png");
+    h.get_by_label("Help").click();
+    h.run_steps(3);
+    shot(&mut h, "help.png");
+    let mut h = harness(demo());
+    h.state_mut().set_sketch_all(0);
+    h.state_mut().fit(false);
+    h.state_mut().select_all();
+    h.run_steps(2);
+    shot(&mut h, "clean.png");
+}
+
+#[test]
+fn default_sizes_center_on_the_grid() {
+    for k in ShapeKind::ALL.iter().filter(|k| **k != ShapeKind::Text) {
+        let s = crate::app::default_size(*k);
+        assert!(s.x % 20.0 == 0.0 && s.y % 20.0 == 0.0, "{k:?}");
+    }
+}
