@@ -1,7 +1,7 @@
 //! Dialog, pesan singkat, dan bayangan shape yang lagi diseret.
-use super::App;
 use super::gallery::Gallery;
 use super::text_box::TextBox;
+use super::{App, Tab};
 use crate::command::Command;
 use crate::editor::Tool;
 use crate::lang::{tr, trf};
@@ -15,6 +15,7 @@ const TOAST_SECONDS: f32 = 3.5;
 
 pub enum Dialog {
     Help,
+    Settings(Tab),
     Templates(Gallery),
     FromText(TextBox),
     /// Nama yang lagi diketik.
@@ -41,6 +42,7 @@ impl App {
                     self.dialog = Some(Dialog::Help);
                 }
             }
+            Some(Dialog::Settings(tab)) => self.settings(ctx, t, tab),
             Some(Dialog::Templates(g)) => self.gallery(ctx, t, g),
             Some(Dialog::SaveTemplate(s)) => self.save_template_dialog(ctx, t, s),
             Some(Dialog::FromText(b)) => self.text_box(ctx, t, b),

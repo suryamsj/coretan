@@ -25,6 +25,7 @@ impl App {
                 self.command_icon(ui, t, Command::DarkMode, theme_icon);
                 self.command_icon(ui, t, Command::Present, Icon::Play);
                 self.command_icon(ui, t, Command::RightSidebar, Icon::RightSidebar);
+                self.command_icon(ui, t, Command::Settings, Icon::Settings);
             });
         });
     }

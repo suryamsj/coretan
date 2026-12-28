@@ -73,7 +73,7 @@ impl<'a> IconButton<'a> {
         let hot = resp.hovered();
         let (bg, ink) = match (self.on, self.tint) {
             (true, _) if self.segment => (t.panel, t.text),
-            (true, _) => (t.text, t.panel),
+            (true, _) => (t.accent, t.panel),
             (_, true) => (t.tint, t.accent),
             _ if self.segment => (Color32::TRANSPARENT, if hot { t.text } else { t.muted }),
             _ if hot => (t.line, t.text),

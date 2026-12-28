@@ -1,5 +1,6 @@
 //! Bahasa antarmuka.
 use super::*;
+use crate::app::{Dialog, Tab};
 use crate::command::{Command, MENUS};
 use crate::lang::{self, Lang, MISSING, tr};
 use crate::templates;
@@ -48,6 +49,7 @@ fn every_text_has_a_translation() {
         .chain(ShapeKind::ALL.iter().map(|k| k.label()))
         .chain(Category::ALL.iter().map(|c| c.label()))
         .chain(Head::ALL.iter().map(|h| h.label()))
+        .chain(Skin::ALL.iter().map(|s| s.label()))
         .chain(templates::ALL.iter().flat_map(|t| [t.name, t.topic.label()]));
     wanted.extend(labels.map(str::to_owned));
     let missing: Vec<&String> = wanted.iter().filter(|w| !table.iter().any(|t| t.0 == **w)).collect();
@@ -80,11 +82,15 @@ fn whole_app_speaks_indonesian() {
         h.state_mut().editor.selection = vec![id];
         h.run_steps(2);
     }
-    for c in [Command::Templates, Command::FromText, Command::Shortcuts, Command::Find] {
+    for c in [Command::Templates, Command::FromText, Command::Shortcuts, Command::Settings, Command::Find] {
         h.state_mut().dialog = None;
         h.state_mut().queue.push(c);
         h.run_steps(3);
         shot(&mut h, &format!("id-{c:?}.png"));
+    }
+    for tab in Tab::ALL {
+        h.state_mut().dialog = Some(Dialog::Settings(tab));
+        h.run_steps(2);
     }
     MISSING.with_borrow(|m| assert!(m.is_empty(), "belum diterjemahkan: {m:#?}"));
 

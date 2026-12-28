@@ -17,6 +17,8 @@ pub enum Icon {
     Sun,
     Moon,
     RightSidebar,
+    /// Dua penggeser.
+    Settings,
     /// Tingkat coretan, 0 = rapi.
     Look(u8),
     Fill(FillStyle),
@@ -169,6 +171,13 @@ pub fn paint(p: &Painter, icon: Icon, r: Rect, color: Color32) {
         Icon::RightSidebar => {
             pen.frame(0.05, 0.14, 0.9, 0.72);
             pen.solid(0.65, 0.14, 0.3, 0.72);
+        }
+        Icon::Settings => {
+            for (y, x) in [(0.28, 0.66), (0.72, 0.34)] {
+                pen.line(&[(0.05, y), (x - 0.13, y)]);
+                pen.line(&[(x + 0.13, y), (0.95, y)]);
+                pen.arc((x, y), 0.13, 0.0, 1.0);
+            }
         }
         Icon::Look(0) => pen.frame(0.1, 0.2, 0.8, 0.6),
         Icon::Look(level) => {

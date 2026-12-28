@@ -147,10 +147,13 @@ mod native {
         };
         let about = system("About Coretan", about());
         let quit = action(Command::Quit);
+        let settings = action(Command::Settings);
         if cfg!(target_os = "macos") {
             let app = Submenu::new("Coretan", true);
             app.append_items(&[
                 &about,
+                &PredefinedMenuItem::separator(),
+                &settings,
                 &PredefinedMenuItem::separator(),
                 &system("Services", PredefinedMenuItem::services(None)),
                 &PredefinedMenuItem::separator(),
@@ -193,7 +196,10 @@ mod native {
             }
             if cfg!(windows) {
                 match *title {
-                    "File" => sub.append_items(&[&PredefinedMenuItem::separator(), &quit])?,
+                    "File" => {
+                        let line = PredefinedMenuItem::separator;
+                        sub.append_items(&[&line(), &settings, &line(), &quit])?
+                    }
                     "Help" => sub.append_items(&[&PredefinedMenuItem::separator(), &about])?,
                     _ => {}
                 }
@@ -202,6 +208,7 @@ mod native {
             titles.push((title, Title::Menu(sub)));
         }
         entries.push((Command::Quit, Entry::Action(quit)));
+        entries.push((Command::Settings, Entry::Action(settings)));
         Ok((menu, entries, titles))
     }
 
