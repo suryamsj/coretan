@@ -3,6 +3,7 @@ use super::diagram::{Diagram, Group, Link, Node, Spot};
 use crate::domain::layout::Flow;
 use crate::domain::{Rgb, ShapeKind};
 use crate::formats::html::strip_html;
+use crate::lang::tr;
 
 /// Kotak di dalam kotak yang masih dilayani.
 const MAX_DEPTH: usize = 24;
@@ -42,7 +43,8 @@ pub fn label(s: &str) -> String {
     let s = s.trim();
     let s = s.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(s);
     let s = s.trim_matches('`').replace("#quot;", "\"").replace("\\n", "\n").replace("**", "");
-    if s.contains(['<', '&']) { strip_html(&s).trim().to_owned() } else { s.trim().to_owned() }
+    let s = if s.contains(['<', '&']) { strip_html(&s) } else { s };
+    s.trim().replace("#lt;", "<").replace("#gt;", ">")
 }
 
 impl Names {
@@ -66,6 +68,11 @@ impl Names {
         self.slot(name).look = Some((shape, text));
     }
 
+    /// Seperti `describe`, tanpa mengubah kotak tempatnya.
+    pub fn look(&mut self, name: &str, shape: ShapeKind, text: String) {
+        self.slot(name).look = Some((shape, text));
+    }
+
     pub fn paint(&mut self, name: &str, fill: Rgb) {
         self.slot(name).fill = Some(fill);
     }
@@ -76,7 +83,7 @@ impl Names {
 
     pub fn open_group(&mut self, name: &str, title: String) -> Result<(), String> {
         if self.open.len() >= MAX_DEPTH {
-            return Err("The groups are nested too deeply.".into());
+            return Err(tr("The groups are nested too deeply.").into());
         }
         let parent = self.open.last().copied();
         self.groups.push((name.into(), Group { title, parent }));

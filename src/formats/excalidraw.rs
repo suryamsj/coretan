@@ -110,6 +110,7 @@ pub fn read(v: &Value) -> Result<Imported, String> {
             text: label.map(|l| text(l)).unwrap_or_default(),
             angle: norm_angle(num(e, "angle")),
             image: None,
+            step: None,
             kind: shape(ShapeKind::Rect),
         };
         let pts = || -> Vec<Pos2> {
@@ -187,7 +188,7 @@ pub fn read(v: &Value) -> Result<Imported, String> {
                     let id = b["elementId"].as_str().filter(|i| is_shape(i))?;
                     let f = |i: usize| b["fixedPoint"][i].as_f64();
                     let side = f(0).zip(f(1)).and_then(|(x, y)| boundary_side(x as f32, y as f32));
-                    Some(Bind { id: ids[id], side: side.filter(|_| e["elbowed"] == true) })
+                    Some(Bind::new(ids[id], side.filter(|_| e["elbowed"] == true)))
                 };
                 let head = |k: &str| match e[k].as_str() {
                     None => Head::None,

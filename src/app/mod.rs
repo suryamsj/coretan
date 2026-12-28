@@ -3,6 +3,7 @@ pub mod canvas;
 mod commands;
 mod dialogs;
 mod files;
+mod find;
 mod gallery;
 mod input;
 mod panels;
@@ -17,6 +18,8 @@ use crate::command::Command;
 use crate::domain::Doc;
 use crate::editor::Editor;
 use crate::formats::export::Exporter;
+use crate::lang::{self, Lang};
+use crate::platform::library::Library;
 use crate::platform::menu::NativeMenu;
 use crate::render::Textures;
 use crate::render::fonts::Fonts;
@@ -35,12 +38,17 @@ pub struct App {
     pub panels: Panels,
     pub prefs: Prefs,
     pub dialog: Option<Dialog>,
+    pub find: Option<find::Find>,
+    /// Template buatan sendiri; `None` = nggak ada tempat menyimpannya.
+    pub library: Option<Library>,
     /// Presentasi yang lagi jalan.
     pub show: Option<present::Show>,
     /// `None` = tampilkan menu di dalam jendela.
     pub menu: Option<NativeMenu>,
     /// Klik menu native, dijalankan di awal frame berikutnya.
     pub queue: Vec<Command>,
+    /// Ada tombol atau isian panel yang punya fokus keyboard di frame sebelumnya.
+    panel_focus: bool,
     toast: Option<(String, Instant)>,
     textures: Textures,
     exporter: Exporter,
@@ -51,6 +59,7 @@ pub struct App {
 #[serde(default)]
 pub struct Prefs {
     pub dark: bool,
+    pub lang: Lang,
     pub left: bool,
     pub right: bool,
     pub snap: bool,
@@ -58,7 +67,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { dark: false, left: true, right: true, snap: true }
+        Self { dark: false, lang: Lang::English, left: true, right: true, snap: true }
     }
 }
 
@@ -79,9 +88,12 @@ impl App {
             panels: Panels::default(),
             prefs,
             dialog: None,
+            find: None,
+            library: None,
             show: None,
             menu: None,
             queue: vec![],
+            panel_focus: false,
             toast: None,
             textures: Textures::default(),
             exporter: Exporter::new(&fonts),
@@ -93,12 +105,22 @@ impl App {
             self.prefs = p;
             self.editor.snap = self.prefs.snap;
             self.set_dark(ctx, self.prefs.dark);
+            self.set_lang(self.prefs.lang);
         }
     }
 
     pub fn set_dark(&mut self, ctx: &Context, dark: bool) {
         self.prefs.dark = dark;
         apply_theme(ctx, dark);
+    }
+
+    pub fn set_lang(&mut self, lang: Lang) {
+        self.prefs.lang = lang;
+        lang::set(lang);
+        self.rename_blank();
+        if let Some(menu) = &self.menu {
+            menu.relabel();
+        }
     }
 
     pub fn notify(&mut self, s: impl Into<String>) {
@@ -148,9 +170,11 @@ impl eframe::App for App {
             self.show_panels(ui, &t);
             egui::CentralPanel::no_frame().show(ui, |ui| self.show_canvas(ui));
             self.show_starters(&ctx);
+            self.show_find(&ctx, &t);
         }
         self.show_dialogs(&ctx, &t);
 
+        self.panel_focus = ctx.memory(|m| m.focused().is_some());
         self.keep_recovery(&ctx);
         self.update_title(&ctx);
         self.sync_menu(&ctx);

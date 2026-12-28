@@ -27,6 +27,8 @@ pub struct Link {
     pub heads: (Head, Head),
     pub dash: Dash,
     pub width: f32,
+    /// Baris tabel yang dihubungkan, kalau ujungnya tabel.
+    pub rows: (Option<usize>, Option<usize>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -63,6 +65,7 @@ impl Link {
             heads: (Head::None, Head::Arrow),
             dash: Dash::Solid,
             width: 1.75,
+            rows: (None, None),
         }
     }
     pub fn label(mut self, text: impl Into<String>) -> Self {
@@ -71,6 +74,10 @@ impl Link {
     }
     pub fn heads(mut self, a: Head, b: Head) -> Self {
         self.heads = (a, b);
+        self
+    }
+    pub fn rows(mut self, a: Option<usize>, b: Option<usize>) -> Self {
+        self.rows = (a, b);
         self
     }
     pub fn dashed(mut self) -> Self {
@@ -100,8 +107,22 @@ fn chars(s: &str) -> f32 {
 fn fitted(n: &Node) -> Vec2 {
     let lines = || n.text.lines();
     if n.shape == ShapeKind::Card {
-        let w = lines().map(chars).fold(0.0, f32::max) * CARD_FONT * 0.62 + 30.0;
-        let h = CARD_FONT * 1.15 * (lines().count().max(2) as f32) + 34.0;
+        // Lebar tiga lajurnya: nama, tipe, dan tanda kunci.
+        let (mut name, mut kind, mut marks) = (0f32, 0f32, 0f32);
+        let mut plain = chars(n.text.lines().next().unwrap_or_default());
+        for row in rows(&n.text) {
+            match Column::parse(row) {
+                Some(c) if !(c.kind.is_empty() && c.marks().is_empty()) => {
+                    name = name.max(chars(&c.name));
+                    kind = kind.max(chars(&c.kind) + 3.0);
+                    marks = marks.max(chars(c.marks()) + 3.0);
+                }
+                _ => plain = plain.max(chars(row)),
+            }
+        }
+        let w = (name + kind + marks).max(plain) * CARD_FONT * 0.62 + 30.0;
+        let st = Style { font_size: CARD_FONT, ..Style::default() };
+        let h = title_height(&st) + rows(&n.text).count() as f32 * row_height(&st) + ROWS_PAD * 2.0;
         return vec2(even(w.max(140.0)), even(h));
     }
     let start = n.shape.default_size();
@@ -249,6 +270,7 @@ impl Diagram {
             text: text.into(),
             angle: 0.0,
             image: None,
+            step: None,
             kind,
         };
         let (mut boxes, mut shapes, mut links) = (vec![], vec![], vec![]);
@@ -285,15 +307,17 @@ impl Diagram {
                 None if loops => (Some(Side::Right), Some(Side::Bottom)),
                 None => (None, None),
             };
-            let end =
-                |s: Spot, side, head| End { pos: Pos2::ZERO, bind: Some(Bind { id: id(s), side }), head };
+            let end = |s: Spot, side: Option<Side>, row: Option<usize>, head| {
+                let side = side.filter(|_| row.is_none());
+                End { pos: Pos2::ZERO, bind: Some(Bind::new(id(s), side).row(row)), head }
+            };
             next += 1;
             let st = Style { font_size: LABEL_FONT, dash: l.dash, width: l.width, ..style.clone() };
             let c = Connector {
-                a: end(l.from, sides.0, l.heads.0),
-                b: end(l.to, sides.1, l.heads.1),
+                a: end(l.from, sides.0, l.rows.0, l.heads.0),
+                b: end(l.to, sides.1, l.rows.1, l.heads.1),
                 route: self.route,
-                via: track.map(|t| t.via.clone()).unwrap_or_default(),
+                via: track.filter(|_| l.rows == (None, None)).map(|t| t.via.clone()).unwrap_or_default(),
             };
             links.push(make(next, st, &l.text, Kind::Connector(c)));
         }

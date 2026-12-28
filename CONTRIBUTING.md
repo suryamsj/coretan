@@ -24,7 +24,9 @@ Kalau bug-nya soal file tertentu, lampirkan filenya (pastiin isinya boleh dibagi
 4. Kalau ngubah tampilan, lihat `target/shots` dan tempel gambarnya di PR.
 5. Satu PR satu urusan. Buat perubahan besar, buka issue dulu biar arahnya cocok.
 
-Tulisan di aplikasi pakai bahasa Inggris, komentar kode pakai bahasa Indonesia. Komentar cukup
+Tulisan di aplikasi ditulis dalam bahasa Inggris lewat `tr("...")` atau `trf("... {}", &[&nilai])`, terus
+terjemahannya ditambah di `src/lang/indonesian.rs`. Tes bakal gagal kalau ada yang kelupaan. Komentar kode
+pakai bahasa Indonesia. Komentar cukup
 buat menjelaskan alasan, bukan mengulang isi kodenya.
 
 ## Susunan kode
@@ -33,12 +35,13 @@ buat menjelaskan alasan, bukan mengulang isi kodenya.
 | --- | --- | --- |
 | `domain` | Dokumen, elemen, katalog shape, geometri, tata letak otomatis | - |
 | `command` | Daftar perintah, shortcut, susunan menu | - |
+| `lang` | Bahasa antarmuka dan terjemahannya | - |
 | `render` | Elemen jadi garis dan teks, efek coretan, font | `domain` |
-| `editor` | Pilihan, undo, halaman, clipboard, zoom | `domain`, `render` |
-| `formats` | Baca draw.io, Excalidraw, Mermaid, dan SQL; tulis SVG, PNG, dan PDF | `domain`, `render` |
-| `templates` | Diagram contoh | `domain`, `formats` |
-| `platform` | Menu native, file cadangan | `domain`, `command` |
-| `ui` | Tema, ikon, tombol | `domain`, `render` |
+| `editor` | Pilihan, undo, halaman, clipboard, zoom | `domain`, `render`, `lang` |
+| `formats` | Baca draw.io, Excalidraw, Mermaid, dan SQL; tulis SVG, PNG, PDF, dan Mermaid | `domain`, `render`, `lang` |
+| `templates` | Diagram contoh | `domain`, `formats`, `lang` |
+| `platform` | Menu native, file cadangan, template buatan sendiri | `domain`, `command`, `lang` |
+| `ui` | Tema, ikon, tombol | `domain`, `render`, `lang` |
 | `app` | Merangkai semuanya: kanvas, panel, dialog, file | semua |
 
 Batas ini dijaga tes `layers_only_depend_inwards`. Kalau tesnya gagal, biasanya kodenya
@@ -61,14 +64,14 @@ lama kasih pesan yang jelas waktu membuka file baru.
 
 ## Nambah perintah menu
 
-Tambah varian di `Command` (`src/command.rs`), isi `label` dan `shortcut`, taruh di `MENUS`,
+Tambah varian di `Command` (`src/command.rs`), isi `label` dan `shortcut`, tambah terjemahannya, taruh di `MENUS`,
 lalu tangani di `src/app/commands.rs`. Menu macOS, Windows, dan menu cadangan ikut sendiri.
 
 ## Nambah template
 
 Tambah fungsi di `src/templates/study.rs` atau `work.rs`, lalu daftarin di `ALL` (`mod.rs`). Yang bentuknya
 alur paling gampang ditulis sebagai teks Mermaid lewat `from_text`; yang posisinya khusus pakai `Board`.
-Hasilnya kelihatan di `target/shots/template-*.png` setelah `cargo test`.
+Isinya ditulis dua bahasa pakai `pick("Inggris", "Indonesia")`. Hasilnya kelihatan di `target/shots/template-*.png` setelah `cargo test`.
 
 ## Lisensi
 

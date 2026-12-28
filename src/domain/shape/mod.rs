@@ -8,6 +8,7 @@ mod software;
 
 pub use figure::Path;
 use figure::{Area, Figure, Label};
+pub use software::lifeline_head;
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 use serde::{Deserialize, Serialize};
@@ -101,6 +102,7 @@ shapes! {
     Package: "Package", Some(Software), (160, 120), software::package;
     Component: "Component", Some(Software), (160, 80), software::component;
     Cube: "Node", Some(Software), (140, 120), software::cube;
+    Lifeline: "Lifeline", Some(Software), (160, 320), software::lifeline;
     Browser: "Browser window", Some(Software), (200, 140), software::browser;
     Terminal: "Terminal", Some(Software), (160, 120), software::terminal;
     Gear: "Service", Some(Software), (80, 80), software::gear;

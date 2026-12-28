@@ -1,6 +1,7 @@
 //! Menu di dalam jendela, untuk sistem yang nggak punya menu native.
 use crate::app::App;
 use crate::command::{Command, Item, MENUS};
+use crate::lang::tr;
 use crate::ui::widgets::menu_item;
 use egui::{MenuBar, Ui, vec2};
 
@@ -10,7 +11,7 @@ impl App {
         ui.allocate_ui(vec2(210.0, 30.0), |ui| {
             MenuBar::new().ui(ui, |ui| {
                 for (title, items) in MENUS {
-                    ui.menu_button(*title, |ui| {
+                    ui.menu_button(tr(title), |ui| {
                         for item in *items {
                             self.menu_entry(ui, *item);
                         }
@@ -39,7 +40,7 @@ impl App {
             Item::Toggle(c) => {
                 let s = self.status(&ctx, c);
                 let mut on = s.checked;
-                ui.add_enabled(s.enabled, egui::Checkbox::new(&mut on, c.label())).clicked().then_some(c)
+                ui.add_enabled(s.enabled, egui::Checkbox::new(&mut on, tr(c.label()))).clicked().then_some(c)
             }
         };
         if let Some(c) = clicked {

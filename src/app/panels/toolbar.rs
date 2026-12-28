@@ -3,6 +3,7 @@ use crate::app::App;
 use crate::command::Command;
 use crate::domain::ShapeKind;
 use crate::editor::Tool;
+use crate::lang::tr;
 use crate::ui::icons::Icon;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::IconButton;
@@ -28,6 +29,7 @@ impl App {
             self.command_icon(ui, t, Command::LeftSidebar, Icon::LeftSidebar);
             ui.separator();
             for (tool, icon, name, key) in TOOLS {
+                let key = if key.contains(' ') { tr(key) } else { key };
                 let on = self.editor.tool == tool;
                 if IconButton::new(icon, name).key(key).on(on).show(ui, t).clicked() {
                     self.editor.tool = tool;

@@ -118,3 +118,34 @@ pub fn gear(a: &Area) -> Figure {
     });
     Figure::icon(Path::polygon(pts.collect())).with(a.oval(0.5, 0.5, 0.17, 0.17))
 }
+
+/// Tinggi kotak nama di atas garis hidup.
+pub fn lifeline_head(r: Rect) -> f32 {
+    (r.height() * 0.4).min(50.0)
+}
+
+/// Peserta di sequence diagram: kotak nama, lalu garis putus-putus ke bawah.
+pub fn lifeline(a: &Area) -> Figure {
+    let (r, h) = (a.r, lifeline_head(a.r));
+    let head = Rect::from_min_max(r.min, pos2(r.max.x, r.min.y + h));
+    let half = 1f32.min(a.w / 4.0);
+    let outline = vec![
+        head.left_top(),
+        head.right_top(),
+        head.right_bottom(),
+        pos2(a.c.x + half, head.max.y),
+        pos2(a.c.x + half, r.max.y),
+        pos2(a.c.x - half, r.max.y),
+        pos2(a.c.x - half, head.max.y),
+        head.left_bottom(),
+    ];
+    let corners = vec![head.left_top(), head.right_top(), head.right_bottom(), head.left_bottom()];
+    let label = head.shrink2(vec2(6.0, 3.0));
+    let mut f = Figure::new(Path::polygon(corners), label).bounded_by(outline);
+    let mut y = head.max.y;
+    while y < r.max.y {
+        f = f.with(Path::line(vec![pos2(a.c.x, y), pos2(a.c.x, (y + 8.0).min(r.max.y))]));
+        y += 14.0;
+    }
+    f
+}

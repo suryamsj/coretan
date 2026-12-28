@@ -4,6 +4,7 @@ pub mod excalidraw;
 pub mod export;
 pub mod html;
 pub mod image_file;
+pub mod mermaid;
 pub mod pdf;
 pub mod text;
 mod values;
@@ -29,7 +30,7 @@ pub fn detect(s: &str) -> Option<Result<Imported, String>> {
     if !t.starts_with('{') {
         return Some(text::read(t)?.map(|p| {
             let mut doc = Doc::default();
-            doc.pages[0].elements = p.diagram.elements(&Style::default());
+            doc.pages[0].elements = p.elements(&Style::default());
             Imported { doc, skipped: 0 }
         }));
     }

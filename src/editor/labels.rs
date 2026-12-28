@@ -3,6 +3,7 @@ use super::Editor;
 use super::Tool;
 use crate::domain::geometry;
 use crate::domain::*;
+use crate::render::scene::table_size;
 use crate::render::text::layout;
 use egui::{Context, Rect, vec2};
 
@@ -28,7 +29,10 @@ impl Editor {
     pub fn finish_edit(&mut self) {
         let Some(ed) = self.editing.take() else { return };
         let Some(e) = self.get_mut(ed.id) else { return };
-        e.text = ed.text.trim_end().to_owned();
+        let before = std::mem::replace(&mut e.text, ed.text.trim_end().to_owned());
+        if e.is_table() {
+            return self.retext_table(ed.id, &before);
+        }
         if e.is_text() && e.text.trim().is_empty() {
             self.delete(&[ed.id]);
         }
@@ -36,6 +40,16 @@ impl Editor {
 
     pub fn fit_texts(&mut self, ctx: &Context) {
         for e in self.doc.pages.iter_mut().flat_map(|p| &mut p.elements) {
+            if e.is_table() {
+                // Tabel selalu cukup besar untuk semua barisnya.
+                let need = table_size(ctx, e);
+                if let Kind::Shape { rect, .. } = &mut e.kind
+                    && (rect.width() + 0.01 < need.x || rect.height() + 0.01 < need.y)
+                {
+                    rect.max = rect.max.max(rect.min + need.ceil());
+                }
+                continue;
+            }
             if let Kind::Shape { shape: ShapeKind::Text, rect, wrap } = &mut e.kind {
                 let size =
                     layout(ctx, &e.style, &e.text, if *wrap { rect.width() + 0.5 } else { f32::INFINITY })

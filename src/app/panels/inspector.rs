@@ -3,6 +3,7 @@ use crate::app::App;
 use crate::domain::layout::Flow;
 use crate::domain::*;
 use crate::editor::Edit;
+use crate::lang::{tr, trf};
 use crate::render::themed;
 use crate::ui::icons::Icon;
 use crate::ui::theme::Theme;
@@ -53,13 +54,13 @@ impl Form<'_> {
 
     fn title(&self) -> String {
         match self.sel {
-            [] => "New shapes".into(),
+            [] => tr("New shapes").into(),
             [e] => match &e.kind {
-                Kind::Shape { shape, .. } => shape.label().into(),
-                Kind::Connector(_) => "Connector".into(),
-                Kind::Draw { .. } => "Drawing".into(),
+                Kind::Shape { shape, .. } => tr(shape.label()).into(),
+                Kind::Connector(_) => tr("Connector").into(),
+                Kind::Draw { .. } => tr("Drawing").into(),
             },
-            v => format!("{} selected", v.len()),
+            v => trf("{} selected", &[&v.len()]),
         }
     }
 
@@ -72,26 +73,27 @@ impl Form<'_> {
         cur: Option<Rgb>,
         none: Option<&str>,
         custom: Option<&str>,
-        suffix: &str,
+        pattern: &str,
     ) -> Option<Option<Rgb>> {
         let mut picked = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::splat(2.5);
             ui.spacing_mut().interact_size = Vec2::splat(SWATCH);
             if let Some(label) = none
-                && swatch(ui, None, cur.is_none(), label, self.t)
+                && swatch(ui, None, cur.is_none(), tr(label), self.t)
             {
                 picked = Some(None);
             }
             for (c, label) in colors {
-                let label = format!("{label}{suffix}");
+                let label =
+                    if pattern.is_empty() { tr(label).to_owned() } else { trf(pattern, &[&tr(label)]) };
                 if swatch(ui, Some(themed(*c, self.dark)), cur == Some(*c), &label, self.t) {
                     picked = Some(Some(*c));
                 }
             }
             if let Some(tip) = custom {
                 let mut c = cur.unwrap_or([255, 255, 255]);
-                if ui.color_edit_button_srgb(&mut c).on_hover_text(tip).changed() {
+                if ui.color_edit_button_srgb(&mut c).on_hover_text(tr(tip)).changed() {
                     picked = Some(Some(c));
                 }
             }
@@ -109,7 +111,8 @@ impl Form<'_> {
 
     fn fill(&mut self, ui: &mut Ui) {
         heading(ui, "Fill", self.t);
-        let picked = self.swatches(ui, &FILLS, self.cur.fill, Some("No fill"), Some("Custom fill"), " fill");
+        let picked =
+            self.swatches(ui, &FILLS, self.cur.fill, Some("No fill"), Some("Custom fill"), "{} fill");
         if let Some(c) = picked {
             self.style(move |s| s.fill = c);
         }
@@ -171,7 +174,7 @@ impl Form<'_> {
             self.style(move |s| s.font_size = v);
         }
         let follow = Some("Text follows the line color");
-        if let Some(c) = self.swatches(ui, &STROKES, self.cur.text, follow, None, " text") {
+        if let Some(c) = self.swatches(ui, &STROKES, self.cur.text, follow, None, "{} text") {
             self.style(move |s| s.text = c);
         }
     }
@@ -201,7 +204,7 @@ impl Form<'_> {
             self.heads.1 = h;
             self.connectors.push(Box::new(move |c| c.b.head = h));
         }
-        if bends && ui.button("Remove bends").clicked() {
+        if bends && ui.button(tr("Remove bends")).clicked() {
             self.connectors.push(Box::new(|c| c.via.clear()));
         }
     }
@@ -226,15 +229,16 @@ impl Form<'_> {
 fn head_picker(ui: &mut Ui, side: &str, cur: Head) -> Option<Head> {
     let mut picked = None;
     ui.horizontal(|ui| {
-        ui.add_sized(vec2(38.0, 24.0), Label::new(side));
+        ui.add_sized(vec2(38.0, 24.0), Label::new(tr(side)));
         let width = ui.available_width();
-        let combo = ComboBox::from_id_salt(side).width(width).selected_text(cur.label()).show_ui(ui, |ui| {
-            for h in Head::ALL {
-                if ui.selectable_label(cur == *h, h.label()).clicked() {
-                    picked = Some(*h);
+        let combo =
+            ComboBox::from_id_salt(side).width(width).selected_text(tr(cur.label())).show_ui(ui, |ui| {
+                for h in Head::ALL {
+                    if ui.selectable_label(cur == *h, tr(h.label())).clicked() {
+                        picked = Some(*h);
+                    }
                 }
-            }
-        });
+            });
         name(ui, combo.response.id, side);
     });
     picked
@@ -263,6 +267,12 @@ impl App {
 
         ui.add_space(6.0);
         ui.label(RichText::new(form.title()).size(15.0).strong());
+        // Isi tabel paling sering diubah, jadi tempatnya paling atas.
+        if let [e] = &sel[..]
+            && e.is_table()
+        {
+            ui.push_id(e.id, |ui| self.columns(ui, e.id, t));
+        }
         form.color(ui);
         if shapes {
             form.fill(ui);
@@ -283,6 +293,7 @@ impl App {
 
         if !sel.is_empty() {
             self.rotation(ui, &sel, t);
+            self.step(ui, &sel, t);
             self.arrange(ui, &sel, t);
         }
     }
@@ -307,6 +318,22 @@ impl App {
         });
         if let Some(by) = turn {
             self.editor.rotate_selection(by.to_radians());
+        }
+    }
+
+    /// Nomor urut di presentasi bertahap; 0 tampil sebagai "Auto".
+    fn step(&mut self, ui: &mut Ui, sel: &[Element], t: &Theme) {
+        heading(ui, "Presentation step", t);
+        let mut n = sel[0].step.unwrap_or(0);
+        let drag = DragValue::new(&mut n)
+            .range(0..=999)
+            .speed(0.1)
+            .custom_formatter(|n, _| if n < 1.0 { tr("Auto").into() } else { format!("{n}") })
+            .custom_parser(|s| Some(s.trim().parse().unwrap_or(0.0)));
+        let r = ui.add_sized(vec2(64.0, 24.0), drag);
+        name(ui, r.id, "Presentation step");
+        if r.changed() {
+            self.editor.set_step((n > 0).then_some(n));
         }
     }
 

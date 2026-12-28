@@ -1,9 +1,10 @@
 //! Keyboard dan clipboard saat kanvas yang aktif.
 use super::{App, Dialog, text_box};
 use crate::command::Command;
-use crate::domain::ShapeKind;
+use crate::domain::{ShapeKind, Side};
 use crate::editor::{GRID, Tool};
 use crate::formats::{image_file, text};
+use crate::lang::trf;
 use egui::{Context, Event, Key, vec2};
 
 /// Tombol tunggal untuk memilih alat.
@@ -32,8 +33,34 @@ impl App {
         for event in ctx.input(|i| i.events.clone()) {
             match event {
                 Event::Key { key, pressed: true, modifiers: m, repeat, .. } if m.command => {
+                    let side = match key {
+                        Key::ArrowUp => Some(Side::Top),
+                        Key::ArrowRight => Some(Side::Right),
+                        Key::ArrowDown => Some(Side::Bottom),
+                        Key::ArrowLeft => Some(Side::Left),
+                        _ => None,
+                    };
+                    if let Some(side) = side.filter(|_| !typing) {
+                        if self.editor.add_towards(side) {
+                            ctx.input_mut(|i| i.events.clear());
+                        }
+                        break;
+                    }
                     if let Some(c) = Command::from_key(key, m.shift) {
                         self.command_key(ctx, c, typing, repeat);
+                    }
+                }
+                // Fokusnya sudah keburu dipindah egui di awal frame, jadi yang dilihat keadaan sebelumnya:
+                // Tab tetap untuk pindah tombol kalau orangnya lagi menyusuri panel.
+                Event::Key { key: Key::Tab, pressed: true, modifiers: m, .. }
+                    if !self.panel_focus && self.editor.editing.is_none() =>
+                {
+                    let ed = &mut self.editor;
+                    let grown = if m.shift { ed.add_sibling() } else { ed.add_child() };
+                    if grown {
+                        // Jangan sampai ketukan yang sama dibaca lagi oleh kotak teks yang baru dibuka.
+                        ctx.input_mut(|i| i.events.clear());
+                        break;
                     }
                 }
                 _ if typing => {}
@@ -51,7 +78,7 @@ impl App {
                     let at = self.paste_point(ctx);
                     let res = image_file::from_color_image(&img).and_then(|b| self.add_image(&b, at));
                     if let Err(e) = res {
-                        self.notify(format!("Could not paste the image: {e}"));
+                        self.notify(trf("Could not paste the image: {}", &[&e]));
                     }
                 }
                 _ => {}
@@ -78,8 +105,8 @@ impl App {
     fn paste_text(&mut self, pasted: &str, at: egui::Pos2) {
         match text::read(pasted) {
             Some(Ok(p)) => {
-                self.insert_diagram(&p.diagram.elements(&self.editor.style));
-                self.notify(format!("Pasted as {}", text_box::summary(&p)));
+                self.insert_diagram(&p.elements(&self.editor.style));
+                self.notify(trf("Pasted as {}", &[&text_box::summary(&p)]));
             }
             _ => self.editor.paste(pasted, at),
         }

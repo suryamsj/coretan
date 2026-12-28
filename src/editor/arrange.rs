@@ -15,6 +15,12 @@ impl Editor {
         }
     }
 
+    /// Urutan muncul di presentasi bertahap untuk yang terpilih.
+    pub fn set_step(&mut self, step: Option<u32>) {
+        let sel = self.selection.clone();
+        self.elems_mut().iter_mut().filter(|e| sel.contains(&e.id)).for_each(|e| e.step = step);
+    }
+
     /// `to`: -2 paling belakang, -1 mundur, 1 maju, 2 paling depan.
     pub fn reorder(&mut self, to: i32) {
         let sel = self.selection.clone();

@@ -11,12 +11,24 @@ pub fn dominant(d: Vec2) -> Vec2 {
     if d.x.abs() >= d.y.abs() { vec2(d.x.signum(), 0.0) } else { vec2(0.0, d.y.signum()) }
 }
 
+/// `own` = shape di kedua ujung, `walls` = shape lain yang dihindari.
 /// Dijkstra di grid kecil (sisi-sisi shape + garis tengah) supaya jalur siku nggak nabrak shape.
-pub fn ortho(a: Pos2, da: Vec2, b: Pos2, db: Option<Vec2>, obs: &[Rect]) -> Vec<Pos2> {
+pub fn ortho(a: Pos2, da: Vec2, b: Pos2, db: Option<Vec2>, own: &[Rect], walls: &[Rect]) -> Vec<Pos2> {
+    let obs: Vec<Rect> = own.iter().chain(walls).copied().collect();
     let axis = |a: f32, b: f32, lo: fn(&Rect) -> f32, hi: fn(&Rect) -> f32| {
         let mut v = vec![a, b, (a + b) / 2.0];
-        for r in obs {
+        for r in &obs {
             v.extend([lo(r) - STUB, hi(r) + STUB]);
+        }
+        // Celah sempit di antara dua shape dilewati tepat di tengahnya.
+        for w in walls {
+            for r in &obs {
+                for (from, to) in [(hi(w), lo(r)), (hi(r), lo(w))] {
+                    if (4.0..STUB * 2.0).contains(&(to - from)) {
+                        v.push((from + to) / 2.0);
+                    }
+                }
+            }
         }
         v.sort_by(f32::total_cmp);
         v.dedup_by(|x, y| (*x - *y).abs() < 0.01);

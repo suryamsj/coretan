@@ -1,25 +1,51 @@
 //! Teks jadi diagram: Mermaid dan SQL.
+mod class;
 pub mod diagram;
 mod er;
 mod flowchart;
 mod mindmap;
 mod names;
+mod sequence;
 mod sql;
 mod state;
 
 pub use diagram::Diagram;
+pub use sequence::Sequence;
+
+use crate::domain::{Element, Style};
+use crate::lang::{tr, trf};
 
 pub struct Parsed {
     /// Nama jenisnya untuk ditampilkan, misalnya "flowchart".
     pub kind: &'static str,
-    pub diagram: Diagram,
+    pub body: Body,
+}
+
+pub enum Body {
+    Graph(Diagram),
+    Sequence(Sequence),
+}
+
+impl Parsed {
+    /// `look` menentukan font dan tingkat coretannya.
+    pub fn elements(&self, look: &Style) -> Vec<Element> {
+        match &self.body {
+            Body::Graph(d) => d.elements(look),
+            Body::Sequence(s) => s.elements(look),
+        }
+    }
+
+    /// Jumlah shape dan konektornya.
+    pub fn counts(&self) -> (usize, usize) {
+        match &self.body {
+            Body::Graph(d) => (d.nodes.len(), d.links.len()),
+            Body::Sequence(s) => (s.shapes(), s.links()),
+        }
+    }
 }
 
 /// Kepala Mermaid yang dikenal tapi belum bisa dibaca.
 const UNREAD: &[&str] = &[
-    "sequenceDiagram",
-    "classDiagram",
-    "classDiagram-v2",
     "gantt",
     "pie",
     "journey",
@@ -61,31 +87,38 @@ pub fn read(text: &str) -> Option<Result<Parsed, String>> {
     let body = &lines[1..];
     let direction = second.is_none_or(|d| names::flow(d).is_some());
     let done =
-        |kind, d: Result<Diagram, String>| Some(d.and_then(checked).map(|diagram| Parsed { kind, diagram }));
+        |kind, body: Result<Body, String>| Some(body.map(|body| Parsed { kind, body }).and_then(checked));
+    let graph = |kind, d: Result<Diagram, String>| done(kind, d.map(Body::Graph));
     match first {
         "graph" | "flowchart" | "flowchart-elk" if direction && !more => {
-            done("flowchart", flowchart::read(body, second))
+            graph("flowchart", flowchart::read(body, second))
         }
-        "stateDiagram" | "stateDiagram-v2" if second.is_none() => done("state diagram", state::read(body)),
-        "erDiagram" if second.is_none() => done("ER diagram", er::read(body)),
-        "mindmap" if second.is_none() => done("mind map", mindmap::read(body)),
-        _ if UNREAD.contains(&first) && second.is_none() => Some(Err(format!(
-            "Coretan can't read {first} yet. It reads flowchart, stateDiagram, erDiagram, mindmap, and SQL."
+        "stateDiagram" | "stateDiagram-v2" if second.is_none() => graph("state diagram", state::read(body)),
+        "sequenceDiagram" if second.is_none() => {
+            done("sequence diagram", sequence::read(body).map(Body::Sequence))
+        }
+        "classDiagram" | "classDiagram-v2" if second.is_none() => graph("class diagram", class::read(body)),
+        "erDiagram" if second.is_none() => graph("ER diagram", er::read(body)),
+        "mindmap" if second.is_none() => graph("mind map", mindmap::read(body)),
+        _ if UNREAD.contains(&first) && second.is_none() => Some(Err(trf(
+            "Coretan can't read {} yet. It reads flowchart, sequence, class, state, ER, mindmap, and SQL.",
+            &[&first],
         ))),
-        _ if sql::looks_like(text) => done("ER diagram", sql::read(text)),
+        _ if sql::looks_like(text) => graph("ER diagram", sql::read(text)),
         _ => None,
     }
 }
 
-fn checked(d: Diagram) -> Result<Diagram, String> {
-    match d.nodes.len() {
-        0 => Err("There are no shapes in this text yet.".into()),
-        n if n > MAX_SHAPES => Err(format!("This has {n} shapes. The limit is {MAX_SHAPES}.")),
-        _ => Ok(d),
+fn checked(p: Parsed) -> Result<Parsed, String> {
+    let (shapes, links) = p.counts();
+    match shapes.max(links) {
+        0 => Err(tr("There are no shapes in this text yet.").into()),
+        n if n > MAX_SHAPES => Err(trf("This has {} shapes. The limit is {}.", &[&n, &MAX_SHAPES])),
+        _ => Ok(p),
     }
 }
 
 fn cannot_read(line: usize, text: &str) -> String {
     let short: String = text.trim().chars().take(60).collect();
-    format!("Line {line}: can't read \"{short}\"")
+    trf("Line {}: can't read \"{}\"", &[&line, &short])
 }

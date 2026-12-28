@@ -43,9 +43,11 @@ impl Editor {
         }
         for ((id, _), track) in links.iter().zip(done.tracks) {
             let Some(c) = self.get_mut(*id).and_then(|e| e.connector_mut()) else { continue };
-            c.via = track.via.iter().map(|p| *p + offset).collect();
+            // Ujung di baris tabel sudah punya tempat sendiri; sisinya dipilih lagi dari posisi barunya.
+            let rows = c.a.bind.is_some_and(|b| b.row.is_some()) || c.b.bind.is_some_and(|b| b.row.is_some());
+            c.via = if rows { vec![] } else { track.via.iter().map(|p| *p + offset).collect() };
             for (end, side) in [(&mut c.a, track.sides.0), (&mut c.b, track.sides.1)] {
-                end.bind = end.bind.map(|b| Bind { side: Some(side), ..b });
+                end.bind = end.bind.map(|b| Bind { side: b.row.is_none().then_some(side), ..b });
             }
         }
         true
@@ -57,7 +59,7 @@ impl Editor {
         let elems: Vec<&Element> = self.elems().iter().filter(|e| ids.contains(&e.id)).collect();
         let key = |e: &Element| e.group.unwrap_or(e.id);
         let keys: HashMap<Id, Id> =
-            elems.iter().filter(|e| e.geo().is_some()).map(|e| (e.id, key(e))).collect();
+            elems.iter().filter(|e| e.geo().is_some() && !e.is_lifeline()).map(|e| (e.id, key(e))).collect();
         let ends = |e: &Element| {
             let c = e.connector()?;
             let (a, b) = (keys.get(&c.a.bind?.id)?, keys.get(&c.b.bind?.id)?);

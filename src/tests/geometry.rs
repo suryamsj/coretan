@@ -5,7 +5,7 @@ use crate::domain::geometry;
 #[test]
 fn elbow_never_cuts_through_its_shapes() {
     let a = Rect::from_min_size(pos2(0.0, 0.0), vec2(120.0, 80.0));
-    let geo = |r, angle| Some(geometry::Geo { kind: ShapeKind::Rect, rect: r, angle });
+    let geo = |r, angle| geometry::Geo { kind: ShapeKind::Rect, rect: r, angle };
     let sides = [None, Some(Side::Top), Some(Side::Right), Some(Side::Bottom), Some(Side::Left)];
     for (dx, dy) in
         [(260., 0.), (260., 200.), (0., 220.), (-300., 40.), (-240., -200.), (30., 180.), (190., -30.)]
@@ -22,19 +22,20 @@ fn elbow_never_cuts_through_its_shapes() {
                 // Shape miring: cukup nggak masuk ke outline-nya.
                 for angle in [0.4, 1.2, 2.5] {
                     let (ga, gb) = (geo(a, angle), geo(b, -angle));
-                    let (p, _) = geometry::connector_path(&c, ga, gb);
-                    for g in [ga, gb].into_iter().flatten() {
+                    let (p, _) = geometry::connector_path(&c, Some(ga.into()), Some(gb.into()), &[]);
+                    for g in [ga, gb] {
                         let core = geometry::Geo { rect: g.rect.shrink(4.0), ..g }.outline();
                         let hit = p.windows(2).any(|w| {
                             (0..=20).any(|i| geometry::inside(w[0].lerp(w[1], i as f32 / 20.0), &core))
                         });
                         assert!(
-                            !hit || g.aabb().intersects(ga.unwrap().aabb().intersect(gb.unwrap().aabb())),
+                            !hit || g.aabb().intersects(ga.aabb().intersect(gb.aabb())),
                             "{angle} {dx},{dy} {sa:?}->{sb:?}"
                         );
                     }
                 }
-                let (p, _) = geometry::connector_path(&c, geo(a, 0.0), geo(b, 0.0));
+                let (p, _) =
+                    geometry::connector_path(&c, Some(geo(a, 0.0).into()), Some(geo(b, 0.0).into()), &[]);
                 let hits = |r: Rect| {
                     let r = r.shrink(2.0);
                     p.windows(2).any(|w| (0..=20).any(|i| r.contains(w[0].lerp(w[1], i as f32 / 20.0))))

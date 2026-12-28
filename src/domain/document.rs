@@ -10,6 +10,17 @@ pub struct Page {
 }
 
 impl Page {
+    /// Belum diberi nama sendiri.
+    pub fn has_default_name(&self) -> bool {
+        self.default_number().is_some()
+    }
+
+    /// Nomor di nama bawaannya, dalam bahasa mana pun.
+    pub fn default_number(&self) -> Option<u32> {
+        let number = ["Page ", "Halaman "].iter().find_map(|p| self.name.strip_prefix(p));
+        number?.parse().ok()
+    }
+
     pub fn get(&self, id: Id) -> Option<&Element> {
         self.elements.iter().find(|e| e.id == id)
     }
@@ -19,7 +30,8 @@ impl Page {
 }
 
 /// 2: rotasi, warna teks sendiri, gambar. 3: katalog shape diperluas.
-pub const FORMAT_VERSION: u32 = 3;
+/// 4: konektor menempel ke baris tabel, lifeline, urutan tampil di presentasi.
+pub const FORMAT_VERSION: u32 = 4;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Doc {
@@ -39,6 +51,14 @@ impl Default for Doc {
     }
 }
 
+/// Kenapa sebuah file nggak bisa dibuka.
+#[derive(Debug, PartialEq)]
+pub enum DocError {
+    Invalid(String),
+    /// Dari versi format yang belum dikenal.
+    Newer(u32),
+}
+
 impl Doc {
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("model selalu bisa diserialisasi")
@@ -53,16 +73,16 @@ impl Doc {
         d
     }
 
-    pub fn from_json(s: &str) -> Result<Self, String> {
+    pub fn from_json(s: &str) -> Result<Self, DocError> {
         #[derive(Deserialize)]
         struct Version {
             coretan: u32,
         }
-        let invalid = |e: serde_json::Error| format!("Not a valid Coretan file: {e}");
+        let invalid = |e: serde_json::Error| DocError::Invalid(e.to_string());
         // Versinya dicek duluan: file yang lebih baru bisa berisi hal yang belum dikenal.
         let version = serde_json::from_str::<Version>(s).map_err(invalid)?.coretan;
         if version > FORMAT_VERSION {
-            return Err(format!("This file was made by a newer Coretan (format {version})."));
+            return Err(DocError::Newer(version));
         }
         let mut doc: Doc = serde_json::from_str(s).map_err(invalid)?;
         doc.coretan = FORMAT_VERSION;

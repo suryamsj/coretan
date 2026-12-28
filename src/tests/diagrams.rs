@@ -1,12 +1,15 @@
 //! Teks jadi diagram, template, PDF, dan salin gambar.
 use super::*;
 use crate::command::Command;
-use crate::formats::text::{self, Diagram, diagram::Spot};
+use crate::formats::text::{self, Body, Diagram, diagram::Spot};
 use crate::templates;
 
 fn ok(s: &str) -> Diagram {
     match text::read(s) {
-        Some(Ok(p)) => p.diagram,
+        Some(Ok(p)) => match p.body {
+            Body::Graph(d) => d,
+            Body::Sequence(_) => panic!("ini sequence diagram"),
+        },
         Some(Err(e)) => panic!("{e}\n{s}"),
         None => panic!("nggak dikenali: {s}"),
     }
@@ -123,7 +126,9 @@ fn sql_tables_keys_and_relations() {
 #[test]
 fn errors_name_the_line_and_plain_text_is_left_alone() {
     assert!(err("flowchart TD\nA --> B\nA --> [").contains("Line 3"));
-    assert!(err("sequenceDiagram\nA->>B: hi").contains("sequenceDiagram"));
+    assert!(err("gantt\ntitle A").contains("gantt"));
+    assert!(err("sequenceDiagram\nA->>B: hi\napa ini").contains("Line 3"));
+    assert!(err("classDiagram\nA <|-- B\nclass").contains("Line 3"));
     assert!(err("mindmap\n a\n b").contains("one root"));
     assert!(err("CREATE TABLE a (id int").contains("closing"));
     assert!(err("graph TD\nend").contains("Line 2"));
@@ -148,11 +153,13 @@ fn errors_name_the_line_and_plain_text_is_left_alone() {
         full,
         sql,
         "erDiagram\nA ||--o{ B : é\nC {\nint é\n}",
+        SEQUENCE,
+        CLASSES,
         "stateDiagram\nstate \"é\" as X {\n[*] --> Y : z\n}",
     ] {
         for (i, _) in source.char_indices() {
             if let Some(Ok(p)) = text::read(&source[..i]) {
-                p.diagram.elements(&Style::default());
+                p.elements(&Style::default());
             }
         }
     }
@@ -267,4 +274,150 @@ fn copy_as_image_puts_a_picture_on_the_clipboard() {
     }
     let img = found.expect("gambar tersalin");
     assert!(img.resolution()[0] > 100 && img.pixels()[0] == egui::Color32::WHITE);
+}
+
+const SEQUENCE: &str = "sequenceDiagram
+    autonumber
+    actor U as Pelanggan é
+    participant A as Aplikasi
+    participant S as Server
+    U->>+A: Tekan bayar
+    A->>S: Buat pembayaran
+    Note over A,S: Token berlaku 5 menit
+    loop tiap 2 detik
+        A->>S: Cek status
+        S-->>A: Status
+    end
+    alt lunas
+        S-->>A: Struk
+        A->>A: Simpan struk
+    else ditolak
+        S--xA: Alasan
+    end
+    A-->>-U: Hasil";
+
+const CLASSES: &str = "classDiagram
+    direction TD
+    class Akun~T~ {
+        <<abstract>>
+        +pemilik: String
+        -saldo: int
+        +setor(jumlah: int) bool
+    }
+    class Tabungan[\"Tabungan é\"]
+    Tabungan : +bunga() float
+    Akun <|-- Tabungan
+    Akun <|.. Giro : punya
+    Bank \"1\" o-- \"*\" Akun
+    Bank *-- Cabang";
+
+fn elements(s: &str) -> Vec<Element> {
+    text::read(s).unwrap().unwrap().elements(&Style::default())
+}
+
+fn picture(name: &str, elements: Vec<Element>) -> Vec<Element> {
+    let mut doc = Doc::default();
+    doc.pages[0].elements = elements;
+    let h = harness(doc);
+    std::fs::write(shots().join(name), h.state().render_png(false, true).unwrap()).unwrap();
+    h.state().editor.elems().to_vec()
+}
+
+#[test]
+fn sequence_diagram_keeps_its_order() {
+    let v = picture("sequence.png", elements(SEQUENCE));
+    let lines: Vec<&Element> = v.iter().filter(|e| e.is_lifeline()).collect();
+    assert_eq!(
+        lines.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(),
+        ["Pelanggan é", "Aplikasi", "Server"]
+    );
+    let messages: Vec<(&str, usize)> =
+        v.iter().filter_map(|e| Some((e.text.as_str(), e.connector()?.a.bind?.row?))).collect();
+    assert_eq!(messages.len(), 8);
+    assert_eq!(messages[0].0, "1. Tekan bayar");
+    assert!(messages.windows(2).all(|w| w[0].1 < w[1].1), "{messages:?}");
+    // Semuanya muat di sepanjang garisnya.
+    let r = lines[0].shape().unwrap().1;
+    assert!(lines[0].row_middle(messages[7].1).unwrap() < r.max.y);
+}
+
+#[test]
+fn class_diagram_members_and_relations() {
+    let v = picture("class.png", elements(CLASSES));
+    let of = |t: &str| v.iter().find(|e| e.text.starts_with(t)).unwrap_or_else(|| panic!("{t}"));
+    assert_eq!(
+        of("«abstract»").text,
+        "«abstract» Akun<T>\n+pemilik: String\n-saldo: int\n--\n+setor(jumlah: int) bool"
+    );
+    assert_eq!(of("Tabungan").text, "Tabungan é\n+bunga() float");
+    let links: Vec<&Element> = v.iter().filter(|e| e.connector().is_some()).collect();
+    let heads: Vec<Head> = links.iter().map(|e| e.connector().unwrap().a.head).collect();
+    assert_eq!(heads, [Head::Hollow, Head::Hollow, Head::OpenDiamond, Head::Diamond]);
+    assert_eq!(links[2].text, "1 : *");
+}
+
+/// Ditulis jadi Mermaid lalu dibaca lagi, isinya harus sama.
+#[test]
+fn mermaid_export_reads_back_the_same() {
+    let sources = [
+        "flowchart LR\nA([Mulai]) --> B{\"Oke? \\\"ya\\\"\"}\nB -->|ya| C[Simpan]\nB -.->|tidak| A\nC === D[(DB)]\nC <--> E((x))\nstyle A fill:#c8f0d0\nsubgraph S [Kotak]\nC\nD\nend",
+        "erDiagram\nCUSTOMER ||--o{ ORDER : places\nCUSTOMER {\n int id PK\n text name\n}\nORDER {\n int id PK\n int customer_id FK\n}",
+        "stateDiagram-v2\n[*] --> A\nA --> B : go",
+        CLASSES,
+        SEQUENCE,
+    ];
+    for s in sources {
+        let first = picture("export.png", elements(s));
+        let one = crate::formats::mermaid::write(&first).unwrap();
+        assert_eq!(one.skipped, 0, "{}", one.text);
+        let second = picture("export.png", elements(&one.text));
+        let two = crate::formats::mermaid::write(&second).unwrap();
+        let sorted = |s: &str| {
+            let mut v: Vec<String> = s.lines().map(|l| l.trim().to_owned()).collect();
+            v.sort();
+            v
+        };
+        println!("{}", one.text);
+        let labels = |v: &[Element]| {
+            let mut v: Vec<String> = v.iter().map(|e| e.text.clone()).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(labels(&first), labels(&second), "{}", one.text);
+        assert_eq!(sorted(&one.text).len(), sorted(&two.text).len(), "{}\n{}", one.text, two.text);
+    }
+    assert!(crate::formats::mermaid::write(&[]).is_none());
+}
+
+#[test]
+fn copy_as_mermaid_has_a_fence() {
+    let mut h = harness(demo());
+    h.state_mut().queue.push(Command::CopyMermaid);
+    h.step();
+    let copied = h.output().platform_output.commands.iter().find_map(|c| match c {
+        egui::OutputCommand::CopyText(t) => Some(t.clone()),
+        _ => None,
+    });
+    let copied = copied.unwrap();
+    assert!(copied.starts_with("```mermaid\nflowchart LR\n") && copied.ends_with("```\n"), "{copied}");
+    assert!(copied.contains("|\"yes\"|"));
+}
+
+#[test]
+fn messages_slide_along_their_lifelines() {
+    let mut doc = Doc::default();
+    doc.pages[0].elements = elements("sequenceDiagram\nA->>B: satu\nB->>A: dua");
+    let mut h = harness(doc);
+    let id = h.state().editor.elems().iter().find(|e| e.text == "satu").unwrap().id;
+    let before = path(&h, id);
+    let p = before[0].lerp(before[1], 0.2);
+    drag(&mut h, p, p + vec2(0.0, 40.0));
+    let after = path(&h, id);
+    assert_eq!(after[0].y, before[0].y + 40.0);
+    assert_eq!(after[1].y, before[1].y + 40.0);
+    // Peserta digeser: pesannya ikut.
+    let a = h.state().editor.elems().iter().find(|e| e.is_lifeline()).unwrap().id;
+    h.state_mut().editor.shift(&[a], vec2(-100.0, 0.0));
+    h.run_steps(2);
+    assert_eq!(path(&h, id)[0].x, after[0].x - 100.0);
 }

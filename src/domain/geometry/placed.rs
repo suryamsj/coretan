@@ -39,6 +39,17 @@ impl Geo {
     pub fn aabb(self) -> Rect {
         rotated_aabb(self.rect, self.rect.center(), self.angle)
     }
+    /// Yang nggak boleh dilewati garis. Untuk lifeline cuma garisnya, bukan ruang kosong di sampingnya.
+    pub fn body(self) -> Rect {
+        match self.kind {
+            ShapeKind::Lifeline => {
+                let c = self.rect.center();
+                let r = Rect::from_x_y_ranges(c.x - 1.5..=c.x + 1.5, self.rect.y_range());
+                rotated_aabb(r, c, self.angle)
+            }
+            _ => self.aabb(),
+        }
+    }
 }
 
 /// Titik outline terluar dari pusat shape ke arah `dir`.

@@ -2,6 +2,8 @@
 use super::{App, Dialog, Pending};
 use crate::command::{Command, Status};
 use crate::domain::layout::Flow;
+use crate::lang::Lang;
+use crate::lang::tr;
 use egui::{Context, Event, ViewportCommand};
 
 /// Ketukan tombol yang setara, untuk perintah yang dimengerti kotak teks.
@@ -36,7 +38,7 @@ impl App {
             // Bentuk halamannya bisa berubah jauh, jadi tampilkan semuanya lagi.
             self.editor.fit_next |= whole;
         } else {
-            self.notify("Connect some shapes first, then tidy up");
+            self.notify(tr("Connect some shapes first, then tidy up"));
         }
     }
 
@@ -49,8 +51,11 @@ impl App {
             Command::Undo => ed.can_undo(),
             Command::Redo => ed.can_redo(),
             Command::TidyDown | Command::TidyAcross => ed.elems().iter().any(|e| e.connector().is_some()),
-            Command::CopyImage => !ed.elems().is_empty(),
-            Command::ExportPdf | Command::Present => ed.doc.pages.iter().any(|p| !p.elements.is_empty()),
+            Command::SaveTemplate => self.library.is_some() && !ed.elems().is_empty(),
+            Command::CopyImage | Command::CopyMermaid => !ed.elems().is_empty(),
+            Command::ExportPdf | Command::Present | Command::PresentSteps => {
+                ed.doc.pages.iter().any(|p| !p.elements.is_empty())
+            }
             Command::Cut
             | Command::Copy
             | Command::Duplicate
@@ -69,6 +74,8 @@ impl App {
             Command::LeftSidebar => self.prefs.left,
             Command::RightSidebar => self.prefs.right,
             Command::DarkMode => self.prefs.dark,
+            Command::English => self.prefs.lang == Lang::English,
+            Command::Indonesian => self.prefs.lang == Lang::Indonesian,
             Command::Snap => ed.snap,
             _ => false,
         };
@@ -123,12 +130,18 @@ impl App {
             Command::LeftSidebar => self.prefs.left = !self.prefs.left,
             Command::RightSidebar => self.prefs.right = !self.prefs.right,
             Command::DarkMode => self.set_dark(ctx, !self.prefs.dark),
+            Command::English => self.set_lang(Lang::English),
+            Command::Indonesian => self.set_lang(Lang::Indonesian),
             Command::Shortcuts => self.dialog = Some(Dialog::Help),
+            Command::SaveTemplate => self.open_save_template(),
+            Command::Find => self.open_find(),
             Command::Templates => self.open_gallery(ctx),
             Command::FromText => self.open_text_box(),
             Command::CopyImage => self.copy_image(ctx),
+            Command::CopyMermaid => self.copy_mermaid(ctx),
             Command::ExportPdf => self.export_pdf(ctx),
-            Command::Present => self.start_show(ctx),
+            Command::Present => self.start_show(ctx, false),
+            Command::PresentSteps => self.start_show(ctx, true),
             Command::TidyDown => self.tidy(Flow::Down),
             Command::TidyAcross => self.tidy(Flow::Right),
         }

@@ -409,7 +409,18 @@ fn straighten(v: &mut [Vertex], layers: &[Vec<usize>], c: &Chain) {
     if from <= to && !lanes.is_empty() {
         // Kalau bisa, lurus juga dengan salah satu ujungnya.
         let near = |x: f32| (x.clamp(from, to) - x).abs();
-        let aim = if near(ends[0]) <= near(ends[1]) { ends[0] } else { ends[1] };
+        let mut aim = if near(ends[0]) <= near(ends[1]) { ends[0] } else { ends[1] };
+        if c.back {
+            // Garis balik keluar dari samping, jadi jalurnya di luar kedua ujungnya kalau muat.
+            let sides = [c.path[0], c.path[c.path.len() - 1]].map(|i| (v[i].x, v[i].across / 2.0 + LANE));
+            let right = sides.iter().map(|s| s.0 + s.1).fold(from, f32::max);
+            let left = sides.iter().map(|s| s.0 - s.1).fold(to, f32::min);
+            if right <= to {
+                aim = right;
+            } else if left >= from {
+                aim = left;
+            }
+        }
         lanes.iter().for_each(|i| v[*i].x = aim.clamp(from, to));
     }
 }
