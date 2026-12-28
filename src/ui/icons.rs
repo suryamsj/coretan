@@ -51,6 +51,7 @@ pub enum Icon {
     Play,
     Pause,
     Close,
+    Help,
     /// Garis denyut, untuk simulasi.
     Pulse,
     Plus,
@@ -269,6 +270,11 @@ pub fn paint(p: &Painter, icon: Icon, r: Rect, color: Color32) {
         Icon::Close => {
             pen.line(&[(0.16, 0.16), (0.84, 0.84)]);
             pen.line(&[(0.84, 0.16), (0.16, 0.84)]);
+        }
+        Icon::Help => {
+            pen.arc((0.5, 0.3), 0.24, 0.5, 0.68);
+            pen.line(&[(0.6, 0.52), (0.5, 0.62), (0.5, 0.7)]);
+            pen.dot(0.5, 0.9, 1.1);
         }
         Icon::Pulse => {
             pen.line(&[(0.0, 0.54), (0.24, 0.54), (0.38, 0.12), (0.6, 0.9), (0.74, 0.54), (1.0, 0.54)])

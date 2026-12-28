@@ -76,7 +76,7 @@ lalu tangani di `src/app/commands.rs`. Menu macOS, Windows, dan menu cadangan ik
 
 ## Nambah template
 
-Tambah fungsi di `src/templates/study.rs` atau `work.rs`, lalu daftarin di `ALL` (`mod.rs`). Yang bentuknya
+Tambah fungsi di `src/templates/study.rs`, `work.rs`, atau `system.rs` (yang siap disimulasikan), lalu daftarin di `ALL` (`mod.rs`). Yang bentuknya
 alur paling gampang ditulis sebagai teks Mermaid lewat `from_text`; yang posisinya khusus pakai `Board`.
 Isinya ditulis dua bahasa pakai `pick("Inggris", "Indonesia")`. Hasilnya kelihatan di `target/shots/template-*.png` setelah `cargo test`.
 

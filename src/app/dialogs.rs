@@ -18,6 +18,10 @@ pub enum Dialog {
     Settings(Tab),
     Templates(Gallery),
     FromText(TextBox),
+    /// Penjelasan simulasi. `refused` = halamannya nggak bisa disimulasikan.
+    Simulation {
+        refused: bool,
+    },
     /// Nama yang lagi diketik.
     SaveTemplate(String),
 }
@@ -45,6 +49,7 @@ impl App {
             Some(Dialog::Settings(tab)) => self.settings(ctx, t, tab),
             Some(Dialog::Templates(g)) => self.gallery(ctx, t, g),
             Some(Dialog::SaveTemplate(s)) => self.save_template_dialog(ctx, t, s),
+            Some(Dialog::Simulation { refused }) => self.simulation_help(ctx, t, refused),
             Some(Dialog::FromText(b)) => self.text_box(ctx, t, b),
             None => {}
         }

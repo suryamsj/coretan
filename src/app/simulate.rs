@@ -1,19 +1,21 @@
 //! Mode simulasi: request mengalir di sepanjang konektor, dan tiap komponen menampilkan bebannya.
 //! Diagramnya tetap bisa disunting selagi jalan.
-use super::App;
+use super::dialogs::modal;
 use super::panels::pill;
+use super::{App, Dialog};
 use crate::command::Command;
 use crate::domain::sim::{Engine, HIGHEST, Level, Limit, Network, NodeState, Role, Sim, Stats, flow, limit};
 use crate::domain::{Element, Id, Rgb, geometry};
 use crate::editor::Editor;
 use crate::lang::{tr, trf};
 use crate::render::themed;
+use crate::templates;
 use crate::ui::icons::Icon;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{IconButton, name, row, text_choices};
 use egui::{
-    Align2, Button, Color32, ComboBox, Context, DragValue, FontId, Painter, Rect, RichText, Shape, Slider,
-    Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Button, Color32, ComboBox, Context, DragValue, FontId, Label, Painter, Rect, RichText, Shape,
+    Slider, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use std::collections::{HashMap, VecDeque};
 
@@ -36,11 +38,13 @@ pub struct Run {
     /// Jarak yang sudah ditempuh titik-titiknya.
     travelled: f32,
     limit: Option<Limit>,
+    page: usize,
 }
 
 impl Run {
-    fn new(net: Network, load: f32, speed: f32) -> Self {
+    fn new(net: Network, load: f32, speed: f32, page: usize) -> Self {
         Self {
+            page,
             engine: Engine::new(net, load),
             playing: true,
             speed,
@@ -199,18 +203,81 @@ impl App {
         if self.sim.take().is_some() {
             return;
         }
-        let net = Network::read(self.editor.elems());
-        if net.sources().is_empty() {
-            self.notify(tr("Connect a client to a service with an arrow first, then simulate"));
-            return;
+        if Network::read(self.editor.elems()).is_system(self.editor.elems()) {
+            self.start_simulation();
+        } else {
+            self.dialog = Some(Dialog::Simulation { refused: true });
         }
-        self.sim = Some(Run::new(net, 50.0, 1.0));
+    }
+
+    fn start_simulation(&mut self) {
+        // Petunjuk "tekan ini untuk menyimulasikan" sudah nggak perlu.
+        self.toast = None;
+        let net = Network::read(self.editor.elems());
+        self.sim = Some(Run::new(net, 50.0, 1.0, self.editor.page));
         // Sisakan tempat untuk panelnya.
         self.editor.fit_next = true;
     }
 
+    /// Buka contoh di halaman baru, supaya gambar orangnya nggak tersentuh.
+    fn simulate_example(&mut self) {
+        if !self.editor.elems().is_empty() {
+            self.editor.add_page();
+        }
+        let elems = templates::online_store(&self.editor.style);
+        self.insert_diagram(&elems);
+        self.editor.selection.clear();
+        self.start_simulation();
+    }
+
+    /// Penjelasan singkat. `refused` = halamannya bukan diagram sistem.
+    pub fn simulation_help(&mut self, ctx: &Context, t: &Theme, refused: bool) {
+        let title = if refused { "This page isn't a system diagram" } else { "How simulating works" };
+        let steps = [
+            "Draw a client, like a user, a laptop, or a browser. It sends the requests.",
+            "Point arrows from it to your servers, databases, and queues.",
+            "Press Simulate, then raise the load until something turns red. That part breaks first.",
+        ];
+        let can_force = refused && !Network::read(self.editor.elems()).sources().is_empty();
+        let (mut example, mut force, mut close) = (false, false, false);
+        let r = modal(ctx, "simulation-help", |ui| {
+            ui.set_width(420.0);
+            ui.label(RichText::new(tr(title)).size(16.0).strong());
+            ui.label(tr("Simulating shows what happens to an app when many people use it at once."));
+            if refused {
+                ui.label(tr("Flowcharts and mind maps show steps or ideas, so there is nothing to load."));
+            }
+            ui.add_space(8.0);
+            for (i, step) in steps.iter().enumerate() {
+                ui.horizontal_top(|ui| {
+                    ui.label(RichText::new(format!("{}.", i + 1)).strong().color(t.accent));
+                    ui.add(Label::new(tr(step)).wrap());
+                });
+            }
+            ui.add_space(4.0);
+            let dots = tr("Moving dots are requests. Red ones failed.");
+            ui.label(RichText::new(dots).size(12.0).color(t.muted));
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let try_it = RichText::new(tr("Try the example")).color(t.paper);
+                example = ui.add(Button::new(try_it).fill(t.accent)).clicked();
+                force = can_force && ui.button(tr("Simulate anyway")).clicked();
+                close = ui.button(tr("Close")).clicked();
+            });
+        });
+        if example {
+            self.simulate_example();
+        } else if force {
+            self.start_simulation();
+        } else if !(close || r.should_close()) {
+            self.dialog = Some(Dialog::Simulation { refused });
+        }
+    }
+
     /// Jalankan satu frame, lalu lukis titik dan kartunya di atas kanvas.
     pub fn show_simulation(&mut self, ui: &Ui, t: &Theme) {
+        // Tiap halaman diagramnya sendiri, jadi pindah halaman berarti selesai.
+        self.sim.take_if(|run| run.page != self.editor.page);
         let Some(run) = &mut self.sim else { return };
         let ed = &self.editor;
         run.tick(Network::read(ed.elems()), ui.input(|i| i.stable_dt.min(0.1)));
@@ -242,7 +309,7 @@ impl App {
         let clear = self.editor.viewport;
         let at = pos2(clear.center().x, clear.max.y + room);
         let width = (clear.width() - 20.0).clamp(300.0, 640.0);
-        let (mut stop, mut show) = (false, None);
+        let (mut stop, mut show, mut help) = (false, None, false);
         pill(ctx, "simulation", at, Align2::CENTER_BOTTOM, t, |ui| {
             ui.set_width(width);
             ui.horizontal(|ui| {
@@ -252,7 +319,7 @@ impl App {
                     run.playing = !run.playing;
                 }
                 if IconButton::new(Icon::RotateLeft, "Start over").show(ui, t).clicked() {
-                    run = Run::new(Network::read(self.editor.elems()), run.engine.load, run.speed);
+                    run = Run::new(Network::read(self.editor.elems()), run.engine.load, run.speed, run.page);
                 }
                 ui.scope(|ui| {
                     ui.set_width(140.0);
@@ -261,13 +328,14 @@ impl App {
                     }
                 });
                 ui.label(RichText::new(tr("Load")).size(12.0).color(t.muted));
-                ui.spacing_mut().slider_width = (ui.available_width() - 120.0).max(40.0);
+                ui.spacing_mut().slider_width = (ui.available_width() - 158.0).max(40.0);
                 let load = &mut run.engine.load;
                 let bar = ui.add(Slider::new(load, 1.0..=HIGHEST).logarithmic(true).show_value(false));
                 let drag = DragValue::new(load).range(1.0..=HIGHEST).speed(1.0).max_decimals(0);
                 let value = ui.add_sized(vec2(70.0, 26.0), drag.suffix(tr("/s")));
                 name(ui, bar.id, "Load");
                 name(ui, value.id, "Requests per second");
+                help = IconButton::new(Icon::Help, "How simulating works").show(ui, t).clicked();
                 stop = IconButton::new(Icon::Close, "Stop simulating").show(ui, t).clicked();
             });
             let total = run.engine.total();
@@ -308,6 +376,9 @@ impl App {
         if let Some(id) = show {
             self.editor.selection = vec![id];
             self.editor.look_at(id);
+        }
+        if help {
+            self.dialog = Some(Dialog::Simulation { refused: false });
         }
         self.sim = (!stop).then_some(run);
     }

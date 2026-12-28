@@ -3,6 +3,7 @@ use super::*;
 use crate::command::Command;
 use crate::domain::brand::{BRANDS, Brand};
 use crate::domain::sim::{Engine, Level, Link, Network, NodeState, Role, Sim, limit};
+use crate::lang::{self, Lang};
 use crate::templates;
 
 /// Jaringan dari daftar komponen dan panah `(dari, ke)`. Id komponen = urutannya.
@@ -138,7 +139,7 @@ fn logos_are_found_by_name() {
 
 fn store() -> Doc {
     let mut doc = Doc::default();
-    let t = templates::ALL.iter().find(|t| t.name.contains("simulate")).unwrap();
+    let t = templates::ALL.iter().find(|t| t.name == "Online store").unwrap();
     doc.pages[0].elements = (t.build)(&Style { sketch: 0, font: Font::Sans, ..Style::default() });
     doc
 }
@@ -156,6 +157,42 @@ fn limit_finds_what_gives_first() {
     assert_eq!(name, "PostgreSQL");
     // Setengah katalog (20% lolos dari cache) + setengah pesanan = 0,6 query per request, 200 per detik.
     near(l.load, 333.0, 0.15);
+}
+
+#[test]
+fn gallery_offers_systems_and_says_how_to_start() {
+    let mut h = harness(Doc::default());
+    h.state_mut().queue.push(Command::Templates);
+    h.run_steps(3);
+    h.get_by_label("AI chatbot").scroll_to_me();
+    h.run_steps(20);
+    shot(&mut h, "gallery-systems.png");
+    h.get_by_label("AI chatbot").click();
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("to simulate it").is_some());
+    h.state_mut().queue.push(Command::Simulate);
+    h.run_steps(120);
+    assert!(h.state().sim.is_some());
+    assert!(h.query_by_label_contains("to simulate it").is_none());
+    shot(&mut h, "simulate-chatbot.png");
+}
+
+/// Tiap template menyerah di titik lemah yang diceritakannya.
+#[test]
+fn system_templates_break_where_they_should() {
+    let expected = [
+        ("Simple web app", "MySQL", 200.0),
+        ("Mobile app", "Firebase push", 100.0),
+        ("AI chatbot", "OpenAI", 26.7),
+        ("Blog behind a CDN", "WordPress", 2667.0),
+        ("Ride tracking", "Trip worker", 92.0),
+    ];
+    for (name, gives, load) in expected {
+        let elems = (templates::ALL.iter().find(|t| t.name == name).unwrap().build)(&Style::default());
+        let l = limit(&Network::read(&elems));
+        assert_eq!(elems.iter().find(|e| Some(e.id) == l.gives).unwrap().text, gives, "{name}");
+        near(l.load, load, 0.2);
+    }
 }
 
 #[test]
@@ -216,11 +253,56 @@ fn simulating_in_the_app() {
     assert!(h.state().sim.is_none());
 }
 
+/// Cuma diagram sistem yang boleh jalan; angka di atas langkah flowchart nggak ada artinya.
 #[test]
-fn nothing_to_simulate_says_so() {
-    let mut h = harness(Doc::default());
-    shape(&mut h, ShapeKind::Rounded, 0.0, 0.0, 160.0, 80.0);
-    h.state_mut().toggle_simulation();
+fn only_system_diagrams_simulate() {
+    for lang in [Lang::English, Lang::Indonesian] {
+        lang::set(lang);
+        let mut ready = vec![];
+        for t in templates::ALL {
+            let elems = (t.build)(&Style::default());
+            let ok = Network::read(&elems).is_system(&elems);
+            if ok != (t.topic == templates::Topic::System) {
+                ready.push(t.name);
+            }
+        }
+        assert_eq!(ready, ["System architecture"], "{lang:?}");
+    }
+    lang::set(Lang::English);
+    // Tanpa logo dan nama produk pun tetap dikenal.
+    let elems = |s: &str| crate::formats::detect(s).unwrap().ok().unwrap().doc.pages[0].elements.clone();
+    for (source, yes) in [
+        ("flowchart LR\n a(User browser) --> b(Orders API)", true),
+        ("flowchart LR\n a(Pengguna) --> b(Server)", true),
+        ("flowchart LR\n a(Pelanggan) --> b(Susun rapi)", false),
+        ("flowchart LR\n a(Orders API) --> b[(Database)]", false),
+    ] {
+        let e = elems(source);
+        assert_eq!(Network::read(&e).is_system(&e), yes, "{source}");
+    }
+}
+
+#[test]
+fn a_flowchart_gets_an_explanation_and_an_example() {
+    let mut doc = Doc::default();
+    doc.pages[0].elements = (templates::ALL[0].build)(&Style::default());
+    let before = doc.pages[0].elements.len();
+    let mut h = harness(doc);
+    h.state_mut().editor.fit(false);
+    h.state_mut().queue.push(Command::Simulate);
+    h.run_steps(4);
+    assert!(h.state().sim.is_none());
+    assert!(h.query_by_label("Simulate anyway").is_none());
+    shot(&mut h, "simulate-refused.png");
+    h.get_by_label("Try the example").click();
+    h.run_steps(60);
+    assert!(h.state().sim.is_some() && h.state().dialog.is_none());
+    let pages = &h.state().editor.doc.pages;
+    assert_eq!((pages.len(), pages[0].elements.len()), (2, before));
+    shot(&mut h, "simulate-example.png");
+    // Balik ke flowchart: simulasinya berhenti sendiri.
+    h.state_mut().editor.go_to_page(0);
+    h.run_steps(3);
     assert!(h.state().sim.is_none());
 }
 

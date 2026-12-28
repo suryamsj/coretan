@@ -22,8 +22,8 @@ App diagram desktop, 100% Rust (egui): gaya coretan Excalidraw, konektor dan sha
 - Kanvas selebar jendela, panelnya mengambang. Laci semua bentuk dibuka pakai ⌘B; panel gaya muncul
   sendiri kalau ada yang dipilih, dan bisa dimatiin pakai ⌘⇧B. Dua-duanya bisa dilebarin dengan narik
   tepinya. Di Windows dan Linux, ⌘ itu Ctrl.
-- 10 template siap pakai: flowchart, ERD, use case, mind map, kerangka penelitian, struktur organisasi,
-  alur proses, arsitektur sistem, toko online siap simulasi, dan timeline. Halaman sendiri juga bisa disimpan jadi template
+- 15 template siap pakai: flowchart, ERD, use case, mind map, kerangka penelitian, struktur organisasi,
+  alur proses, arsitektur sistem, timeline, dan enam sistem yang siap disimulasikan. Halaman sendiri juga bisa disimpan jadi template
   (File > Save page as a template).
 - Auto layout ala Figma (⌘⇧A): beberapa shape dibungkus jadi satu kotak yang isinya selalu berjajar.
   Seret buat ganti urutan, masukin, atau ngeluarin; tahan ⌘ kalau nggak mau masuk. Kotak bisa ditaruh di
@@ -39,8 +39,11 @@ App diagram desktop, 100% Rust (egui): gaya coretan Excalidraw, konektor dan sha
 ## Simulasi beban
 
 Sambungin client ke layanan, database, dan lainnya pakai panah, terus tekan ⌘R. Paling cepat nyobanya dari
-template "Online store, ready to simulate".
+template di kelompok "Ready to simulate": web sederhana, toko online, aplikasi mobile, chatbot AI, blog di
+balik CDN, dan pelacakan perjalanan. Titik lemahnya beda-beda.
 
+- Cuma buat diagram sistem. Flowchart, mind map, dan sejenisnya isinya langkah atau gagasan, jadi Coretan
+  bakal ngejelasin caranya dan nawarin contoh, bukan maksa jalan.
 - Geser bebannya dari 1 sampai 10.000 request per detik. Tiap komponen nampilin seberapa sibuk, 1% yang
   paling lambat, dan yang antre. Titik merah di garis itu request yang gagal.
 - Tombol "Find the limit" nyari beban tertinggi yang masih kuat, dan komponen yang pertama nyerah.

@@ -113,21 +113,27 @@ impl Role {
             (Role::Database, &["database", "basis data"]),
             (Role::Client, &["client", "klien", "users", "pengguna", "browser", "customer", "pelanggan"]),
         ];
+        // Pendek dan gampang nyangkut di kata lain ("rapi"), jadi harus utuh satu kata.
+        const SERVICE: &[&str] = &["api", "server", "backend", "service", "microservice", "layanan"];
         let text = text.to_lowercase();
-        WORDS.iter().find(|(_, words)| words.iter().any(|w| text.contains(w))).map(|w| w.0)
+        let found = WORDS.iter().find(|(_, words)| words.iter().any(|w| text.contains(w))).map(|w| w.0);
+        let service = || text.split(|c: char| !c.is_alphanumeric()).any(|w| SERVICE.contains(&w));
+        found.or_else(|| service().then_some(Role::Service))
     }
 
-    fn of_shape(kind: ShapeKind) -> Role {
+    /// `None` = bentuk umum, yang bisa berarti apa saja.
+    fn of_shape(kind: ShapeKind) -> Option<Role> {
         use ShapeKind::*;
-        match kind {
+        Some(match kind {
             Cylinder | StoredData | Bucket | Stack => Role::Database,
             ShapeKind::Queue => Role::Queue,
             LoadBalancer | Router | Switch => Role::Balancer,
             User | Actor | Desktop | Laptop | Phone | Browser | Globe => Role::Client,
             Cloud => Role::External,
             Gear => Role::Worker,
-            _ => Role::Service,
-        }
+            Server => Role::Service,
+            _ => return None,
+        })
     }
 }
 
@@ -138,11 +144,16 @@ impl Sim {
         if matches!(kind, ShapeKind::Text | ShapeKind::Image | ShapeKind::Lifeline | ShapeKind::Note) {
             return None;
         }
-        e.sim.or_else(|| {
-            let brand = e.brand.as_deref().and_then(Brand::find).map(Role::of_brand);
-            let role = brand.or_else(|| Role::of_text(&e.text)).unwrap_or(Role::of_shape(kind));
-            Some(role.defaults())
-        })
+        Some(Self::known(e).unwrap_or(Role::Service.defaults()))
+    }
+
+    /// Seperti `of`, tapi `None` kalau nggak ada tanda-tanda ini bagian dari sebuah sistem.
+    fn known(e: &Element) -> Option<Sim> {
+        let role = || {
+            let brand = e.logo().map(Role::of_brand);
+            brand.or_else(|| Role::of_text(&e.text)).or_else(|| Role::of_shape(e.shape()?.0))
+        };
+        e.sim.or_else(|| Some(role()?.defaults()))
     }
 
     /// Yang bisa diselesaikan per detik kalau nggak menunggu komponen lain.
@@ -198,15 +209,20 @@ impl Network {
         out
     }
 
-    /// Dari mana beban datang: client, atau komponen paling depan kalau nggak ada client.
+    /// Diagramnya memang menggambarkan sistem: ada client, dan yang dikirimi ada yang dikenal.
+    /// Flowchart dan mind map juga kotak dan panah, tapi isinya langkah atau gagasan.
+    pub fn is_system(&self, elems: &[Element]) -> bool {
+        let known = |i: &usize| {
+            let (id, sim) = self.nodes[*i];
+            sim.role != Role::Client && elems.iter().any(|e| e.id == id && Sim::known(e).is_some())
+        };
+        !self.sources().is_empty() && self.links.iter().flat_map(|l| &l.to).any(known)
+    }
+
+    /// Dari mana beban datang: client yang punya tujuan.
     pub fn sources(&self) -> Vec<usize> {
         let sends = |i: &usize| self.links.iter().any(|l| l.from == *i);
-        let all = || (0..self.nodes.len()).filter(sends);
-        let clients: Vec<usize> = all().filter(|i| self.nodes[*i].1.role == Role::Client).collect();
-        if !clients.is_empty() {
-            return clients;
-        }
-        all().filter(|i| !self.links.iter().any(|l| l.to.contains(i))).collect()
+        (0..self.nodes.len()).filter(|i| self.nodes[*i].1.role == Role::Client).filter(sends).collect()
     }
 
     pub fn same_shape(&self, other: &Network) -> bool {

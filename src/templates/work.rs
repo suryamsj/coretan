@@ -2,11 +2,9 @@
 use super::board::*;
 use super::study::from_text;
 use crate::domain::layout::Flow;
-use crate::domain::sim::{Role, Sim};
 use crate::domain::*;
 use crate::formats::text::diagram::*;
 use crate::lang::pick;
-use egui::vec2;
 
 pub fn org_chart(look: &Style) -> Vec<Element> {
     from_text(
@@ -105,38 +103,6 @@ pub fn architecture(look: &Style) -> Vec<Element> {
     d.links.push(Link { from: services, ..Link::new(accounts, db) });
     d.links.push(Link { from: services, ..Link::new(orders, queue) });
     d.links.push(Link::new(queue, worker));
-    d.elements(look)
-}
-
-/// Toko online dengan logo dan angka yang pas buat dicoba simulasinya: database yang pertama menyerah.
-pub fn online_store(look: &Style) -> Vec<Element> {
-    let mut d = Diagram::new(Flow::Right);
-    let mut add = |shape, text: &str, fill: Rgb, brand, sim: Sim| {
-        let size = (shape == ShapeKind::Rounded).then_some(vec2(180.0, 80.0));
-        d.node(Node { fill: Some(fill), brand, sim: Some(sim), size, ..Node::new(shape, text) })
-    };
-    let card = ShapeKind::Rounded;
-    let users = add(ShapeKind::Laptop, pick("Shoppers", "Pembeli"), APRICOT, None, Role::Client.defaults());
-    let front = add(card, "NGINX", SKY, Some("nginx"), Role::Balancer.defaults());
-    let service = Role::Service.defaults();
-    let catalog = add(card, pick("Catalog API", "API katalog"), BLUE, Some("go"), service);
-    let orders = add(card, pick("Orders API", "API pesanan"), BLUE, Some("node-js"), service);
-    let cache = add(card, "Redis", ROSE, Some("redis"), Role::Cache.defaults());
-    let db = add(card, "PostgreSQL", GREEN, Some("postgresql"), Role::Database.defaults());
-    let queue = add(card, "RabbitMQ", YELLOW, Some("rabbitmq"), Role::Queue.defaults());
-    let worker = Sim { copies: 8, ..Role::Worker.defaults() };
-    let worker = add(card, pick("Email worker", "Pengirim email"), APRICOT, Some("python"), worker);
-    let links = [
-        (users, front),
-        (front, catalog),
-        (front, orders),
-        (catalog, cache),
-        (catalog, db),
-        (orders, db),
-        (orders, queue),
-        (queue, worker),
-    ];
-    d.links.extend(links.map(|(a, b)| Link::new(a, b)));
     d.elements(look)
 }
 
