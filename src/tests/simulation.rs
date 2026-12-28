@@ -271,7 +271,7 @@ fn only_system_diagrams_simulate() {
         let mut ready = vec![];
         for t in templates::ALL {
             let elems = (t.build)(&Style::default());
-            let ok = Network::read(&elems).is_system(&elems);
+            let ok = Network::is_system(&elems);
             if ok != (t.topic == templates::Topic::System) {
                 ready.push(t.name);
             }
@@ -288,28 +288,45 @@ fn only_system_diagrams_simulate() {
         ("flowchart LR\n a(Orders API) --> b[(Database)]", false),
     ] {
         let e = elems(source);
-        assert_eq!(Network::read(&e).is_system(&e), yes, "{source}");
+        assert_eq!(Network::is_system(&e), yes, "{source}");
     }
 }
 
 #[test]
-fn a_flowchart_gets_an_explanation_and_an_example() {
+fn simulate_is_off_for_other_diagrams() {
     let mut doc = Doc::default();
     doc.pages[0].elements = (templates::ALL[0].build)(&Style::default());
     let before = doc.pages[0].elements.len();
     let mut h = harness(doc);
     h.state_mut().editor.fit(false);
+    h.run_steps(3);
+    use egui_kittest::kittest::NodeT;
+    let button = h.get_by_label("Simulate load");
+    assert!(button.accesskit_node().is_disabled());
+    button.hover();
+    h.run_steps(60);
+    shot(&mut h, "simulate-off.png");
+    h.get_by_label("Simulate load").click();
     h.state_mut().queue.push(Command::Simulate);
     h.run_steps(4);
-    assert!(h.state().sim.is_none());
-    assert!(h.query_by_label("Simulate anyway").is_none());
-    shot(&mut h, "simulate-refused.png");
+    assert!(h.state().sim.is_none() && h.state().dialog.is_none());
+
+    // Begitu halamannya diagram sistem, tombolnya nyala.
+    h.state_mut().editor.add_page();
+    h.state_mut().editor.doc.pages[1].elements = store().pages[0].elements.clone();
+    h.run_steps(3);
+    h.get_by_label("Simulate load").click();
+    h.run_steps(5);
+    assert!(h.state().sim.is_some());
+
+    // Contohnya dibuka di halaman baru.
+    h.get_by_label("How simulating works").click();
+    h.run_steps(3);
     h.get_by_label("Try the example").click();
     h.run_steps(60);
     assert!(h.state().sim.is_some() && h.state().dialog.is_none());
     let pages = &h.state().editor.doc.pages;
-    assert_eq!((pages.len(), pages[0].elements.len()), (2, before));
-    shot(&mut h, "simulate-example.png");
+    assert_eq!((pages.len(), pages[0].elements.len()), (3, before));
     // Balik ke flowchart: simulasinya berhenti sendiri.
     h.state_mut().editor.go_to_page(0);
     h.run_steps(3);

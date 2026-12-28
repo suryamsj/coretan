@@ -42,8 +42,8 @@ Sambungin client ke layanan, database, dan lainnya pakai panah, terus tekan ⌘R
 template di kelompok "Ready to simulate": web sederhana, toko online, aplikasi mobile, chatbot AI, blog di
 balik CDN, dan pelacakan perjalanan. Titik lemahnya beda-beda.
 
-- Cuma buat diagram sistem. Flowchart, mind map, dan sejenisnya isinya langkah atau gagasan, jadi Coretan
-  bakal ngejelasin caranya dan nawarin contoh, bukan maksa jalan.
+- Cuma buat diagram sistem. Flowchart, mind map, dan sejenisnya isinya langkah atau gagasan, jadi tombolnya
+  mati di situ.
 - Geser bebannya dari 1 sampai 10.000 request per detik. Tiap komponen nampilin seberapa sibuk, 1% yang
   paling lambat, dan yang antre. Titik merah di garis itu request yang gagal.
 - Tombol "Find the limit" nyari beban tertinggi yang masih kuat, dan komponen yang pertama nyerah.

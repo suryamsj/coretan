@@ -200,14 +200,14 @@ fn paint_card(p: &Painter, t: &Theme, r: Rect, k: f32, s: &NodeState, trend: Opt
 
 impl App {
     pub fn toggle_simulation(&mut self) {
-        if self.sim.take().is_some() {
-            return;
-        }
-        if Network::read(self.editor.elems()).is_system(self.editor.elems()) {
+        if self.sim.take().is_none() {
             self.start_simulation();
-        } else {
-            self.dialog = Some(Dialog::Simulation { refused: true });
         }
+    }
+
+    /// Yang lagi jalan selalu boleh dihentikan.
+    pub fn can_simulate(&self) -> bool {
+        self.sim.is_some() || Network::is_system(self.editor.elems())
     }
 
     fn start_simulation(&mut self) {
@@ -231,23 +231,17 @@ impl App {
         self.start_simulation();
     }
 
-    /// Penjelasan singkat. `refused` = halamannya bukan diagram sistem.
-    pub fn simulation_help(&mut self, ctx: &Context, t: &Theme, refused: bool) {
-        let title = if refused { "This page isn't a system diagram" } else { "How simulating works" };
+    pub fn simulation_help(&mut self, ctx: &Context, t: &Theme) {
         let steps = [
             "Draw a client, like a user, a laptop, or a browser. It sends the requests.",
             "Point arrows from it to your servers, databases, and queues.",
             "Press Simulate, then raise the load until something turns red. That part breaks first.",
         ];
-        let can_force = refused && !Network::read(self.editor.elems()).sources().is_empty();
-        let (mut example, mut force, mut close) = (false, false, false);
+        let (mut example, mut close) = (false, false);
         let r = modal(ctx, "simulation-help", |ui| {
             ui.set_width(420.0);
-            ui.label(RichText::new(tr(title)).size(16.0).strong());
+            ui.label(RichText::new(tr("How simulating works")).size(16.0).strong());
             ui.label(tr("Simulating shows what happens to an app when many people use it at once."));
-            if refused {
-                ui.label(tr("Flowcharts and mind maps show steps or ideas, so there is nothing to load."));
-            }
             ui.add_space(8.0);
             for (i, step) in steps.iter().enumerate() {
                 ui.horizontal_top(|ui| {
@@ -262,16 +256,13 @@ impl App {
             ui.horizontal(|ui| {
                 let try_it = RichText::new(tr("Try the example")).color(t.paper);
                 example = ui.add(Button::new(try_it).fill(t.accent)).clicked();
-                force = can_force && ui.button(tr("Simulate anyway")).clicked();
                 close = ui.button(tr("Close")).clicked();
             });
         });
         if example {
             self.simulate_example();
-        } else if force {
-            self.start_simulation();
         } else if !(close || r.should_close()) {
-            self.dialog = Some(Dialog::Simulation { refused });
+            self.dialog = Some(Dialog::Simulation);
         }
     }
 
@@ -379,7 +370,7 @@ impl App {
             self.editor.look_at(id);
         }
         if help {
-            self.dialog = Some(Dialog::Simulation { refused: false });
+            self.dialog = Some(Dialog::Simulation);
         }
         self.sim = (!stop).then_some(run);
     }
@@ -456,7 +447,12 @@ impl App {
     }
 
     pub fn simulate_button(&mut self, ui: &mut Ui, t: &Theme) {
-        self.command_icon(ui, t, Command::Simulate, Icon::Pulse);
+        if self.can_simulate() {
+            self.command_icon(ui, t, Command::Simulate, Icon::Pulse);
+        } else {
+            let why = "Only for system diagrams: point an arrow from a client to a server or database";
+            IconButton::new(Icon::Pulse, Command::Simulate.label()).disabled(why).show(ui, t);
+        }
     }
 }
 

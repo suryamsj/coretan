@@ -52,7 +52,7 @@ impl App {
             Command::AutoLayout => ed.selected().any(crate::domain::stackable),
             Command::RemoveAutoLayout => ed.selected().any(|e| e.stack.is_some()),
             Command::TidyDown | Command::TidyAcross => ed.elems().iter().any(|e| e.connector().is_some()),
-            Command::Simulate => self.sim.is_some() || ed.elems().iter().any(|e| e.connector().is_some()),
+            Command::Simulate => self.can_simulate(),
             Command::LogosByName => !ed.elems().is_empty(),
             Command::SaveTemplate => self.library.is_some() && !ed.elems().is_empty(),
             Command::CopyImage | Command::CopyMermaid => !ed.elems().is_empty(),

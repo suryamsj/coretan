@@ -34,6 +34,8 @@ pub struct IconButton<'a> {
     logo: Option<(TextureId, Color32)>,
     /// `name` bukan kalimat, misalnya nama merek, jadi nggak diterjemahkan.
     verbatim: bool,
+    /// Nggak bisa diklik, dan ini alasannya.
+    off: Option<&'a str>,
 }
 
 impl<'a> IconButton<'a> {
@@ -49,6 +51,7 @@ impl<'a> IconButton<'a> {
             tint: false,
             logo: None,
             verbatim: false,
+            off: None,
         }
     }
     pub fn key(mut self, key: &'a str) -> Self {
@@ -73,6 +76,11 @@ impl<'a> IconButton<'a> {
         self
     }
 
+    pub fn disabled(mut self, why: &'a str) -> Self {
+        self.off = Some(why);
+        self
+    }
+
     pub fn verbatim(mut self) -> Self {
         self.verbatim = true;
         self
@@ -84,9 +92,11 @@ impl<'a> IconButton<'a> {
 
     pub fn show(self, ui: &mut Ui, t: &Theme) -> Response {
         let label = if self.verbatim { self.name } else { tr(self.name) };
-        let (r, resp) = ui.allocate_exact_size(self.size, Sense::click_and_drag());
+        let sense = if self.off.is_some() { Sense::hover() } else { Sense::click_and_drag() };
+        let (r, resp) = ui.allocate_exact_size(self.size, sense);
         let hot = resp.hovered();
         let (bg, ink) = match (self.on, self.tint) {
+            _ if self.off.is_some() => (Color32::TRANSPARENT, t.muted.gamma_multiply(0.45)),
             (true, _) if self.segment => (t.panel, t.text),
             (true, _) => (t.accent, t.panel),
             (_, true) => (t.tint, t.accent),
@@ -106,8 +116,14 @@ impl<'a> IconButton<'a> {
             }
             None => icons::paint(ui.painter(), self.icon, area, ink),
         }
-        resp.widget_info(|| WidgetInfo::selected(Role::Button, true, self.on || self.tint, label));
-        let tip = if self.key.is_empty() { label.to_owned() } else { format!("{label}  ({})", self.key) };
+        resp.widget_info(|| {
+            WidgetInfo::selected(Role::Button, self.off.is_none(), self.on || self.tint, label)
+        });
+        let tip = match self.off {
+            Some(why) => tr(why).to_owned(),
+            None if self.key.is_empty() => label.to_owned(),
+            None => format!("{label}  ({})", self.key),
+        };
         resp.on_hover_text(tip)
     }
 }

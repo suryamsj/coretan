@@ -191,14 +191,7 @@ impl Network {
         for e in elems {
             let Some((a, b)) = flow(e) else { continue };
             let mut ends = [a, b].map(|id| {
-                let Some(e) = by_id.get(&id) else { return vec![] };
-                let inside = contents(e, elems);
-                // Kotak pengelompok yang kosong tetap dianggap komponen biasa.
-                let units = if inside.is_empty() {
-                    Sim::of(e).map(|s| (e.id, s)).into_iter().collect()
-                } else {
-                    inside
-                };
+                let units = by_id.get(&id).map(|e| units(e, elems)).unwrap_or_default();
                 units.into_iter().map(|(id, s)| add(id, s, &mut out.nodes)).collect::<Vec<_>>()
             });
             let to = std::mem::take(&mut ends[1]);
@@ -211,12 +204,26 @@ impl Network {
 
     /// Diagramnya memang menggambarkan sistem: ada client, dan yang dikirimi ada yang dikenal.
     /// Flowchart dan mind map juga kotak dan panah, tapi isinya langkah atau gagasan.
-    pub fn is_system(&self, elems: &[Element]) -> bool {
-        let known = |i: &usize| {
-            let (id, sim) = self.nodes[*i];
-            sim.role != Role::Client && elems.iter().any(|e| e.id == id && Sim::known(e).is_some())
+    /// Ditanya tiap frame untuk menyalakan tombolnya, jadi berhenti begitu jawabannya ketemu.
+    pub fn is_system(elems: &[Element]) -> bool {
+        let client = |s: Sim| s.role == Role::Client;
+        // Kebanyakan diagram lain gugur di sini, sebelum isi tiap kotak perlu dicari.
+        let has = |want: bool| elems.iter().filter_map(Sim::known).any(|s| client(s) == want);
+        if !has(true) || !has(false) {
+            return false;
+        }
+        let by_id: HashMap<Id, &Element> = elems.iter().map(|e| (e.id, e)).collect();
+        let ends = |e: &Element| {
+            let (a, b) = flow(e)?;
+            Some((units(by_id.get(&a)?, elems), units(by_id.get(&b)?, elems)))
         };
-        !self.sources().is_empty() && self.links.iter().flat_map(|l| &l.to).any(known)
+        let known = |(id, s): &(Id, Sim)| !client(*s) && Sim::known(by_id[id]).is_some();
+        let (mut sends, mut reaches) = (false, false);
+        elems.iter().filter_map(ends).any(|(from, to)| {
+            sends |= !to.is_empty() && from.iter().any(|(_, s)| client(*s));
+            reaches |= !from.is_empty() && to.iter().any(known);
+            sends && reaches
+        })
     }
 
     /// Dari mana beban datang: client yang punya tujuan.
@@ -230,6 +237,13 @@ impl Network {
             && self.nodes.len() == other.nodes.len()
             && self.nodes.iter().zip(&other.nodes).all(|(a, b)| a.0 == b.0 && a.1.role == b.1.role)
     }
+}
+
+/// Yang dimaksud panah ke `e`: dirinya, atau isinya kalau dia kotak pengelompok.
+/// Kotak pengelompok yang kosong tetap dianggap komponen biasa.
+fn units(e: &Element, elems: &[Element]) -> Vec<(Id, Sim)> {
+    let inside = contents(e, elems);
+    if inside.is_empty() { Sim::of(e).map(|s| (e.id, s)).into_iter().collect() } else { inside }
 }
 
 /// Komponen di dalam kotak pengelompok, dari auto layout ataupun yang cuma ditaruh di atasnya.
