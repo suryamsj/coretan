@@ -1,15 +1,27 @@
 #!/bin/sh
 # Bikin dist/Coretan.app (macOS).
+# Dengan --dmg: isinya untuk Apple Silicon dan Intel sekaligus, lalu dibungkus jadi dist/Coretan-mac.dmg.
 set -e
 cd "$(dirname "$0")"
-cargo build --release
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+export MACOSX_DEPLOYMENT_TARGET=11.0
+BIN=target/release/coretan
+if [ "$1" = --dmg ]; then
+  cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+  mkdir -p target/release
+  lipo -create target/aarch64-apple-darwin/release/coretan target/x86_64-apple-darwin/release/coretan \
+    -output target/coretan-universal
+  BIN=target/coretan-universal
+else
+  cargo build --release
+fi
 APP=dist/Coretan.app
 SET=target/coretan.iconset
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$SET"
-cp target/release/coretan "$APP/Contents/MacOS/coretan"
+cp "$BIN" "$APP/Contents/MacOS/coretan"
 for n in 16 32 128 256 512; do
-  target/release/coretan --write-icon $n "$SET/icon_${n}x${n}.png"
-  target/release/coretan --write-icon $((n * 2)) "$SET/icon_${n}x${n}@2x.png"
+  "$BIN" --write-icon $n "$SET/icon_${n}x${n}.png"
+  "$BIN" --write-icon $((n * 2)) "$SET/icon_${n}x${n}@2x.png"
 done
 iconutil -c icns "$SET" -o "$APP/Contents/Resources/coretan.icns"
 cat > "$APP/Contents/Info.plist" <<P
@@ -21,7 +33,9 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundleExecutable</key><string>coretan</string>
 <key>CFBundleIconFile</key><string>coretan</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleShortVersionString</key><string>$VERSION</string>
+<key>CFBundleVersion</key><string>$VERSION</string>
+<key>LSMinimumSystemVersion</key><string>11.0</string>
 <key>CFBundleDocumentTypes</key><array>
 <dict>
 <key>CFBundleTypeName</key><string>Coretan diagram</string>
@@ -52,7 +66,18 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 P
+cp LICENSE THIRD_PARTY.md "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
 # Tanpa tanggal baru, Finder terus menampilkan ikon lama dari cache-nya.
 touch "$APP"
 echo "Jadi: $APP"
+
+if [ "$1" = --dmg ]; then
+  ROOT=target/dmg
+  rm -rf "$ROOT"
+  mkdir -p "$ROOT"
+  cp -R "$APP" "$ROOT/"
+  ln -s /Applications "$ROOT/Applications"
+  hdiutil create -quiet -volname Coretan -srcfolder "$ROOT" -fs HFS+ -format UDZO -ov dist/Coretan-mac.dmg
+  echo "Jadi: dist/Coretan-mac.dmg"
+fi

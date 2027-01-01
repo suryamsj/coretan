@@ -16,19 +16,21 @@ Hasilnya bisa disalin langsung ke Word, PowerPoint, atau chat, atau disimpan jad
 
 ## Pasang
 
-> **Belum ada versi siap download.** Nanti filenya ada di halaman
-> [Releases](https://github.com/suryamsj/coretan/releases). Buat sekarang, Coretan harus dibuat dulu dari
-> kode sumbernya.
+| | |
+| --- | --- |
+| **Mac** (macOS 11 ke atas) | [Coretan-mac.dmg](https://github.com/suryamsj/coretan/releases/latest/download/Coretan-mac.dmg) |
+| **Windows** (10 dan 11, 64-bit) | [Coretan-windows-setup.exe](https://github.com/suryamsj/coretan/releases/latest/download/Coretan-windows-setup.exe) |
 
-1. Pasang [Rust](https://rustup.rs) 1.95 ke atas.
-2. Download kode ini lewat tombol **Code > Download ZIP** di atas, terus ekstrak.
-3. Buka terminal di folder hasil ekstraknya, terus jalanin:
+Aplikasinya belum punya sertifikat berbayar dari Apple dan Microsoft, jadi pas pertama kali dibuka sistemnya
+bakal ngasih peringatan:
 
-   - **macOS:** `./bundle.sh`, lalu pindahin `dist/Coretan.app` ke folder Applications.
-   - **Windows atau Linux:** `cargo run --release`
+- **Mac:** buka file `.dmg`, seret Coretan ke Applications, terus buka. Kalau ditolak, masuk ke
+  **System Settings > Privacy & Security**, terus klik **Open Anyway**.
+- **Windows:** kalau muncul "Windows protected your PC", klik **More info > Run anyway**.
 
-Pembuatan pertama makan waktu beberapa menit. Sejauh ini Coretan baru dicoba langsung di macOS; di Windows
-dan Linux mungkin masih ada yang kurang pas. Kalau nemu, tolong
+Di Linux, Coretan masih harus dibuat dari kode sumbernya: pasang [Rust](https://rustup.rs) 1.95 ke atas,
+download kode ini (**Code > Download ZIP**), terus jalanin `cargo run --release` di foldernya. Linux belum
+pernah dicoba langsung. Kalau nemu yang aneh, tolong
 [kasih tahu](https://github.com/suryamsj/coretan/issues).
 
 ## Mulai pakai
@@ -38,7 +40,7 @@ Pas pertama kali dibuka, ada tur singkat yang nunjukin bagian-bagiannya. Turnya 
 
 1. Tekan **R**, terus tarik di kanvas buat bikin kotak. Klik dua kali kotaknya buat nulis isinya.
 2. Tekan **Tab** buat nambah kotak berikutnya yang udah tersambung.
-3. Simpan pakai **⌘S**. File `.coretan` tinggal diklik dua kali buat dibuka lagi (di macOS).
+3. Simpan pakai **⌘S**. File `.coretan` tinggal diklik dua kali buat dibuka lagi.
 
 Nggak mau mulai dari nol? Klik **Browse templates**, ada 16 template siap pakai. Bahasanya bisa diganti ke
 Indonesia dari menu View. Di Windows dan Linux, ⌘ itu Ctrl.
