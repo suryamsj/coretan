@@ -15,7 +15,9 @@ mod tests;
 mod ui;
 
 use app::App;
-use platform::{library::Library, menu::NativeMenu, open_files, recovery::Recovery, versions::Versions};
+use platform::{
+    library::Library, menu::NativeMenu, open_files, recovery::Recovery, update::Updater, versions::Versions,
+};
 use ui::app_icon;
 
 const APP_NAME: &str = "Coretan";
@@ -43,6 +45,7 @@ fn start(cc: &eframe::CreationContext<'_>, file: Option<String>) -> App {
     if let Some(v) = &app.versions {
         v.sweep();
     }
+    app.updates = eframe::storage_dir(APP_NAME).map(|d| Updater::new(&d));
     app.agents.dir = eframe::storage_dir(APP_NAME);
     let restored = app.restore();
     app.resume(restored, file.is_some());

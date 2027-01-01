@@ -75,7 +75,7 @@ mod native {
     fn about() -> PredefinedMenuItem {
         let info = AboutMetadata {
             name: Some("Coretan".into()),
-            version: Some(env!("CARGO_PKG_VERSION").into()),
+            version: Some(crate::platform::update::VERSION.into()),
             license: Some("MIT".into()),
             website: Some(env!("CARGO_PKG_REPOSITORY").into()),
             ..Default::default()

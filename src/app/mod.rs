@@ -17,6 +17,7 @@ mod settings;
 mod simulate;
 mod text_box;
 mod tour;
+mod updates;
 mod versions;
 
 #[cfg(test)]
@@ -31,10 +32,11 @@ use crate::command::Command;
 use crate::domain::{Doc, Font, Goto, web_address};
 use crate::editor::Editor;
 use crate::formats::export::Exporter;
-use crate::lang::{self, Lang};
+use crate::lang::{self, Lang, trf};
 use crate::platform::library::Library;
 use crate::platform::menu::NativeMenu;
 use crate::platform::open_files;
+use crate::platform::update::{Updater, VERSION};
 use crate::platform::versions::Versions;
 use crate::render::Textures;
 use crate::render::fonts::Fonts;
@@ -67,6 +69,12 @@ pub struct App {
     /// `None` = tampilkan menu di dalam jendela.
     pub menu: Option<NativeMenu>,
     pub agents: agents::Agents,
+    /// `None` = nggak ada tempat menyimpan unduhannya.
+    pub updates: Option<Updater>,
+    /// Buka lagi setelah ditutup, karena mau memasang versi baru.
+    pub relaunch: bool,
+    /// Pemberitahuan versi barunya sudah ditunda.
+    later: bool,
     /// Klik menu native, dijalankan di awal frame berikutnya.
     pub queue: Vec<Command>,
     /// Ada tombol atau isian panel yang punya fokus keyboard di frame sebelumnya.
@@ -102,6 +110,8 @@ pub struct Prefs {
     pub toured: bool,
     /// AI agent di laptop ini boleh masuk.
     pub agents: bool,
+    /// Cari dan pasang versi baru sendiri.
+    pub updates: bool,
 }
 
 impl Default for Prefs {
@@ -121,6 +131,7 @@ impl Default for Prefs {
             font: Font::Hand,
             toured: false,
             agents: false,
+            updates: true,
         }
     }
 }
@@ -128,6 +139,7 @@ impl Default for Prefs {
 const PREFS_KEY: &str = "prefs";
 const RECENT_KEY: &str = "recent";
 const LAST_KEY: &str = "last";
+const VERSION_KEY: &str = "version";
 /// Jeda antar pencatatan pengaturan dan posisi terakhir, dalam detik.
 pub const SAVE_EVERY: u64 = 10;
 
@@ -154,6 +166,9 @@ impl App {
             saved_design: None,
             menu: None,
             agents: agents::Agents::default(),
+            updates: None,
+            relaunch: false,
+            later: false,
             queue: vec![],
             panel_focus: false,
             toast: None,
@@ -170,6 +185,10 @@ impl App {
             self.session.recent = list;
         }
         self.session.last = storage.and_then(|s| eframe::get_value(s, LAST_KEY));
+        let before: Option<String> = storage.and_then(|s| eframe::get_value(s, VERSION_KEY));
+        if before.is_some_and(|v| v != VERSION) {
+            self.notify(trf("Coretan is now version {}", &[&VERSION]));
+        }
     }
 
     /// Pakai semua pilihan di `p` sekarang juga.
@@ -288,6 +307,7 @@ impl eframe::App for App {
             self.show_panels(&ctx, &t);
             self.show_starters(&ctx, &t);
             self.show_find(&ctx, &t);
+            self.show_update(&ctx, &t);
         }
         self.show_dialogs(&ctx, &t);
 
@@ -295,6 +315,7 @@ impl eframe::App for App {
         self.keep_recovery(&ctx);
         self.keep_place(&ctx);
         self.keep_versions();
+        self.keep_updated(&ctx);
         self.update_title(&ctx);
         self.sync_menu(&ctx);
         self.agents.ready = true;
@@ -307,6 +328,7 @@ impl eframe::App for App {
         let recent: Vec<_> = self.session.recent.iter().filter(|p| p.to_str().is_some()).collect();
         eframe::set_value(storage, RECENT_KEY, &recent);
         let path = self.session.path.as_ref().filter(|p| p.to_str().is_some());
+        eframe::set_value(storage, VERSION_KEY, &VERSION);
         eframe::set_value(storage, LAST_KEY, &(path, self.editor.page));
         self.session.noted = Some(self.place());
     }
@@ -317,5 +339,6 @@ impl eframe::App for App {
 
     fn on_exit(&mut self) {
         self.finish_session();
+        self.install_update();
     }
 }

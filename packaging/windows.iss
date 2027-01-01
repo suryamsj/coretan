@@ -57,3 +57,11 @@ Root: HKA; Subkey: "Software\Classes\Coretan.Diagram\shell\open\command"; ValueT
 
 [Run]
 Filename: "{app}\coretan.exe"; Description: "{cm:LaunchProgram,Coretan}"; Flags: nowait postinstall skipifsilent
+; Diminta Coretan sendiri setelah memperbarui dirinya.
+Filename: "{app}\coretan.exe"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;

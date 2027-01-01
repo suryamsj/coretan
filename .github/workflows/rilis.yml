@@ -62,8 +62,23 @@ jobs:
           $version = (Select-String '^version = "(.*)"' Cargo.toml | Select-Object -First 1).Matches.Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" packaging\windows.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force lama | Out-Null
+          Copy-Item target\release\coretan.exe lama\baru.exe
+      # Coretan versi 0.0.1 yang mencari pembaruan di komputer ini sendiri, buat mencoba pembaruannya.
+      - name: Build versi lama
+        run: |
+          cargo build --release --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp /DVersion=0.0.1 /Olama /Flama packaging\windows.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CORETAN_VERSION: 0.0.1
+          CORETAN_RELEASES: http://127.0.0.1:8123
       - name: Pasang dan coba
         run: packaging\windows-check.ps1
+      - name: Coba pembaruan
+        run: packaging\windows-update-check.ps1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -93,4 +108,5 @@ jobs:
           pattern: paket-*
           merge-multiple: true
           path: paket
+      - run: packaging/update-json.sh "${TAG#v}" paket > update.json && mv update.json paket/ && cat paket/update.json
       - run: gh release create "$TAG" paket/* --verify-tag --title "Coretan ${TAG#v}" --notes-file packaging/catatan-rilis.md

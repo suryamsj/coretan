@@ -28,6 +28,10 @@ bakal ngasih peringatan:
   **System Settings > Privacy & Security**, terus klik **Open Anyway**.
 - **Windows:** kalau muncul "Windows protected your PC", klik **More info > Run anyway**.
 
+Habis itu Coretan memperbarui dirinya sendiri: sekali sehari dia nanya ke GitHub apakah ada versi baru, terus
+memasangnya waktu aplikasinya ditutup. Cuma itu yang butuh internet, dan diagram lu nggak pernah dikirim. Bisa
+dimatiin di **Settings > Updates**. Versi 0.1.0 belum punya fitur ini, jadi harus diganti manual sekali.
+
 Di Linux, Coretan masih harus dibuat dari kode sumbernya: pasang [Rust](https://rustup.rs) 1.95 ke atas,
 download kode ini (**Code > Download ZIP**), terus jalanin `cargo run --release` di foldernya. Linux belum
 pernah dicoba langsung. Kalau nemu yang aneh, tolong

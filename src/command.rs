@@ -68,6 +68,7 @@ pub enum Command {
     LogosByName,
     Shortcuts,
     Tour,
+    Updates,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -184,7 +185,7 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Toggle(Simulate),
         ],
     ),
-    ("Help", &[Do(Tour), Do(Shortcuts)]),
+    ("Help", &[Do(Tour), Do(Shortcuts), Line, Do(Updates)]),
 ];
 
 impl Command {
@@ -260,6 +261,7 @@ impl Command {
             LogosByName => "Add logos by name",
             Shortcuts => "Keyboard shortcuts",
             Tour => "Take the tour",
+            Updates => "Check for updates...",
         }
     }
 
@@ -324,6 +326,7 @@ impl Command {
             | Indonesian
             | Shortcuts
             | Tour
+            | Updates
             | Command::Recent(_)
             | ClearRecent => {
                 return None;
@@ -373,6 +376,7 @@ impl Command {
                     | English
                     | Indonesian
                     | Shortcuts
+                    | Updates
                     | Settings
             )
     }
