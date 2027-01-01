@@ -47,9 +47,11 @@ Need (Until 90 { try { (Hash $exe) -eq $wanted } catch { $false } }) 'terganti d
 Need (Until 60 { -not (Get-Process '*-Coretan-windows-setup*' -ErrorAction SilentlyContinue) }) 'installer-nya selesai'
 Need (-not (Get-Process coretan -ErrorAction SilentlyContinue)) 'nggak dibuka lagi kalau cuma ditutup'
 
-# Argumen yang sama dengan tombol "Restart and update".
-Start-Process "$data\updates\$version-Coretan-windows-setup.exe" '/SILENT /relaunch=1 /SUPPRESSMSGBOXES /NORESTART /FORCECLOSEAPPLICATIONS' -Wait
+# Argumen yang sama dengan tombol "Restart and update". Tanpa -Wait: itu ikut menunggu Coretan yang dibukanya.
+$setup = Start-Process "$data\updates\$version-Coretan-windows-setup.exe" '/SILENT /relaunch=1 /SUPPRESSMSGBOXES /NORESTART /FORCECLOSEAPPLICATIONS' -PassThru
+Need ($setup.WaitForExit(90000)) 'installer-nya selesai lagi'
 Need (Until 30 { Get-Process coretan -ErrorAction SilentlyContinue }) 'dibuka lagi kalau diminta'
-Start-Sleep 3
+Start-Sleep 5
+Need (Get-Process coretan -ErrorAction SilentlyContinue) 'dan tetap jalan'
 Stop-Process -Name coretan -Force
 Stop-Process $server -Force

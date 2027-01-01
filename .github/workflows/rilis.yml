@@ -77,8 +77,10 @@ jobs:
           CORETAN_RELEASES: http://127.0.0.1:8123
       - name: Pasang dan coba
         run: packaging\windows-check.ps1
+        timeout-minutes: 6
       - name: Coba pembaruan
         run: packaging\windows-update-check.ps1
+        timeout-minutes: 6
       - uses: actions/upload-artifact@v7
         if: always()
         with:
