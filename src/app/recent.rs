@@ -47,6 +47,19 @@ impl App {
         }
     }
 
+    /// File dan halaman yang lagi dilihat.
+    pub fn place(&self) -> (Option<PathBuf>, usize) {
+        (self.session.path.clone(), self.editor.page)
+    }
+
+    /// eframe cuma mencatat waktu layarnya digambar. Kalau didiamkan setelah pindah halaman,
+    /// bangunkan sekali lagi supaya tempat terakhirnya nggak hilang kalau mati mendadak.
+    pub fn keep_place(&self, ctx: &Context) {
+        if self.session.noted.as_ref() != Some(&self.place()) {
+            ctx.request_repaint_after_secs(super::SAVE_EVERY as f32 + 0.5);
+        }
+    }
+
     /// Lanjutkan dari yang terakhir: file yang sama, di halaman yang sama. Kalau ada kerjaan yang
     /// baru dipulihkan dari cadangan, cukup halamannya. `skip` = ada file lain
     /// yang diminta.

@@ -39,7 +39,7 @@ $seen = Ask 'read_canvas' @{}
 Need ($seen -match 'contoh diagram') 'diagram yang diklik dua kali kebuka'
 Shot 'kebuka'
 Ask 'draw' @{ page = 2; shapes = @(@{ key = 'a'; shape = 'Rect'; text = 'Mulai' }, @{ key = 'b'; shape = 'Rect'; text = 'Selesai' }); connections = @(@{ from = 'a'; to = 'b' }) }
-Start-Sleep 35   # posisi terakhir dicatat tiap 30 detik
+Start-Sleep 20   # posisi terakhir dicatat tiap 10 detik, walau didiamkan
 Shot 'digambar'
 Stop-Process -Name coretan -Force
 Start-Sleep 2
@@ -47,8 +47,9 @@ Start-Sleep 2
 Start-Process $exe
 Start-Sleep 12
 $seen = Ask 'read_canvas' @{}
-Need ($seen -match '"on_screen":2' -and $seen -match 'Selesai') 'balik ke halaman terakhir, isinya utuh'
 Shot 'dibuka-lagi'
+Write-Host $seen
+Need ($seen -match '"on_screen":2' -and $seen -match 'Selesai') 'balik ke halaman terakhir, isinya utuh'
 Stop-Process -Name coretan -Force
 Start-Sleep 2
 

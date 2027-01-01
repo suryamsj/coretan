@@ -3,7 +3,7 @@ use crate::domain::geometry;
 use crate::domain::*;
 use crate::editor::{Editor, Part};
 use crate::render::scene::{end_label_area, label_layout};
-use crate::render::text::{family, layout};
+use crate::render::text::{family, job, layout};
 use crate::render::themed;
 use crate::ui::widgets::name;
 use egui::{Align, FontId, Key, Modifiers, Pos2, Rect, Ui, pos2, vec2};
@@ -73,6 +73,14 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
         ui.painter_at(ed.canvas).rect_filled(r.expand(4.0), 4.0, themed([232, 236, 240], dark));
     }
     let id = egui::Id::unique("coretan-edit");
+    let color = themed(e.style.stroke, dark);
+    // Tinggi barisnya harus sama dengan label yang sudah jadi.
+    let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, wrap: f32| {
+        let font = FontId::new(e.style.font_size * v.zoom, family(e.style.font));
+        let mut job = job(ui.ctx(), font, text.as_str(), color, wrap);
+        job.halign = halign;
+        ui.fonts_mut(|f| f.layout_job(job))
+    };
     let out = ui
         .scope_builder(egui::UiBuilder::new().max_rect(r.expand2(vec2(1.0, 40.0))), |ui| {
             ui.set_clip_rect(ed.canvas);
@@ -87,7 +95,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dark: bool) {
                     .desired_width(r.width())
                     .align(egui::Align2([halign, Align::Min]))
                     .font(FontId::new(e.style.font_size * v.zoom, family(e.style.font)))
-                    .text_color(themed(e.style.stroke, dark)),
+                    .text_color(color)
+                    .layouter(&mut layouter),
             )
         })
         .inner;
