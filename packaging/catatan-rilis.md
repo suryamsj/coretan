@@ -1,4 +1,10 @@
-Rilis pertama Coretan, aplikasi gratis buat bikin diagram di laptop.
+Mulai versi ini, Coretan memperbarui dirinya sendiri.
+
+## Yang baru
+
+- **Update otomatis:** Coretan ngecek versi baru sekali sehari, mengunduhnya, terus memasangnya waktu aplikasinya ditutup. Bisa dimatiin di Settings > Updates, atau dicek kapan aja lewat Help > Check for updates.
+
+**Pakai 0.1.0?** Versi itu belum bisa update sendiri, jadi sekali ini unduh dan pasang manual. Diagram dan pengaturan lu tetap ada.
 
 ## Download
 

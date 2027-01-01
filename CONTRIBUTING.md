@@ -93,6 +93,10 @@ Isinya ditulis dua bahasa pakai `pick("Inggris", "Indonesia")`. Hasilnya kelihat
 GitHub Actions (`.github/workflows/rilis.yml`) ngetes, bikin paket Mac dan Windows, terus nerbitinnya di
 Releases. Tiap PR juga dibikinin paketnya, ada di Artifacts.
 
+Rilisnya juga memuat `update.json`, yang dibaca Coretan di laptop orang buat tahu ada versi baru
+(`src/platform/update`). Jadi begitu terbit, semua yang sudah terpasang ikut pindah ke versi itu. Nama filenya
+jangan diganti.
+
 ## Lisensi
 
 Kontribusi lu dirilis dengan [lisensi MIT](LICENSE), sama seperti proyek ini.

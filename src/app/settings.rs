@@ -1,9 +1,10 @@
 //! Halaman pengaturan. Tiap perubahan langsung dipakai, jadi nggak ada tombol simpan.
 use super::dialogs::{Dialog, modal};
-use super::{App, Prefs};
+use super::{App, Prefs, updates};
 use crate::agent::ARGUMENT;
 use crate::domain::Font;
 use crate::lang::{Lang, tr, trf};
+use crate::platform::update::VERSION;
 use crate::ui::theme::{Skin, Theme, theme};
 use crate::ui::widgets::{heading, text_choices};
 use egui::{
@@ -17,10 +18,11 @@ pub enum Tab {
     Drawing,
     Language,
     Agents,
+    Updates,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Appearance, Tab::Drawing, Tab::Language, Tab::Agents];
+    pub const ALL: [Tab; 5] = [Tab::Appearance, Tab::Drawing, Tab::Language, Tab::Agents, Tab::Updates];
 
     fn label(self) -> &'static str {
         match self {
@@ -28,6 +30,7 @@ impl Tab {
             Tab::Drawing => tr("Drawing"),
             Tab::Language => tr("Language"),
             Tab::Agents => tr("AI agents"),
+            Tab::Updates => tr("Updates"),
         }
     }
 }
@@ -50,6 +53,7 @@ impl App {
         let status = self.agents_can_enter().then(|| self.agent_status());
         let status = status.or(self.agents.problem.is_some().then(|| self.agent_status()));
         let mut copied = false;
+        let (state, mut asked) = (self.updates.as_ref().map(|u| u.state()), None);
         let program = self.agents.program.display().to_string();
         let screen = ctx.content_rect().size();
         let size = vec2(640f32.min(screen.x - 80.0), 400f32.min(screen.y - 80.0));
@@ -69,6 +73,7 @@ impl App {
                         Tab::Drawing => drawing(ui, &mut new, t),
                         Tab::Language => language(ui, &mut new, t),
                         Tab::Agents => copied = agents(ui, &mut new, status.as_deref(), &program, t),
+                        Tab::Updates => asked = updates::page(ui, &mut new, state.as_ref(), t),
                     }
                 });
             });
@@ -82,6 +87,9 @@ impl App {
         }
         if !(r.inner || r.should_close()) {
             self.dialog = Some(Dialog::Settings(tab));
+        }
+        if let Some(a) = asked {
+            self.answer_updates(ctx, a);
         }
     }
 
@@ -122,14 +130,14 @@ fn nav(ui: &mut Ui, tab: &mut Tab, t: &Theme) -> bool {
     }
     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
         let close = ui.button(tr("Close")).clicked();
-        let version = trf("Version {}", &[&env!("CARGO_PKG_VERSION")]);
+        let version = trf("Version {}", &[&VERSION]);
         ui.label(RichText::new(version).size(12.0).color(t.muted));
         close
     })
     .inner
 }
 
-fn note(ui: &mut Ui, text: &str, t: &Theme) {
+pub fn note(ui: &mut Ui, text: &str, t: &Theme) {
     ui.add_space(4.0);
     ui.add(egui::Label::new(RichText::new(text).size(12.0).color(t.muted)).wrap());
 }

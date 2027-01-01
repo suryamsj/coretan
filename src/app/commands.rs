@@ -61,6 +61,7 @@ impl App {
             Command::Delete => !ed.movable().is_empty(),
             Command::SaveTemplate => self.library.is_some() && !ed.elems().is_empty(),
             Command::Versions | Command::Recover => self.versions.is_some(),
+            Command::Updates => self.updates.is_some(),
             Command::CopyImage | Command::CopyMermaid => !ed.elems().is_empty(),
             Command::ExportPdf | Command::ExportDrawio | Command::Present | Command::PresentSteps => {
                 ed.doc.pages.iter().any(|p| !p.elements.is_empty())
@@ -110,6 +111,7 @@ impl App {
             Command::Recent(i) => self.open_recent(ctx, i.into()),
             Command::ClearRecent => self.session.recent.clear(),
             Command::Tour => self.start_tour(),
+            Command::Updates => self.open_updates(ctx),
             Command::Save => {
                 self.save_file(false);
             }

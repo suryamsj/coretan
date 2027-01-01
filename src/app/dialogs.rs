@@ -145,6 +145,7 @@ impl App {
             }
         } else if cancel || r.should_close() {
             self.session.pending = None;
+            self.relaunch = false;
         }
     }
 }
