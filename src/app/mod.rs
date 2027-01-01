@@ -128,6 +128,8 @@ impl Default for Prefs {
 const PREFS_KEY: &str = "prefs";
 const RECENT_KEY: &str = "recent";
 const LAST_KEY: &str = "last";
+/// Jeda antar pencatatan pengaturan dan posisi terakhir, dalam detik.
+pub const SAVE_EVERY: u64 = 10;
 
 impl App {
     pub fn new(ctx: &Context, doc: Doc) -> Self {
@@ -291,6 +293,7 @@ impl eframe::App for App {
 
         self.panel_focus = ctx.memory(|m| m.focused().is_some());
         self.keep_recovery(&ctx);
+        self.keep_place(&ctx);
         self.keep_versions();
         self.update_title(&ctx);
         self.sync_menu(&ctx);
@@ -305,6 +308,11 @@ impl eframe::App for App {
         eframe::set_value(storage, RECENT_KEY, &recent);
         let path = self.session.path.as_ref().filter(|p| p.to_str().is_some());
         eframe::set_value(storage, LAST_KEY, &(path, self.editor.page));
+        self.session.noted = Some(self.place());
+    }
+
+    fn auto_save_interval(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(SAVE_EVERY)
     }
 
     fn on_exit(&mut self) {

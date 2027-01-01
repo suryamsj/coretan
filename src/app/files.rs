@@ -33,6 +33,8 @@ pub struct Session {
     pub recent: Vec<PathBuf>,
     /// File dan halaman yang terbuka waktu Coretan terakhir ditutup.
     pub last: Option<(Option<PathBuf>, usize)>,
+    /// Yang terakhir dicatat ke disk.
+    pub noted: Option<(Option<PathBuf>, usize)>,
     /// Folder riwayat selama dokumennya belum punya file.
     pub draft: Option<String>,
     /// Kapan versi terakhir disimpan, dan revisi yang terakhir dilihat.

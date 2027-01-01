@@ -219,6 +219,25 @@ fn reopen(mut h: H, dir: &std::path::Path, memory: &mut Memory, skip: bool) -> H
     h
 }
 
+/// Tempat terakhir tetap dicatat walau setelah itu nggak ada yang disentuh.
+#[test]
+fn the_last_place_is_noted_while_idle() {
+    let mut h = harness(Doc::default());
+    let wakes = |h: &H| {
+        let out = &h.output().viewport_output[&egui::ViewportId::ROOT];
+        out.repaint_delay.as_secs() <= crate::app::SAVE_EVERY + 1
+    };
+    let mut memory = Memory::default();
+    h.state_mut().editor.add_page();
+    h.run_steps(60);
+    eframe::App::save(h.state_mut(), &mut memory);
+    h.run_steps(60);
+    assert!(!wakes(&h), "sudah dicatat, jadi boleh tidur");
+    h.state_mut().editor.go_to_page(0);
+    h.run_steps(60);
+    assert!(wakes(&h));
+}
+
 #[test]
 fn coretan_opens_where_it_was_closed() {
     let dir = tmp("resume");

@@ -179,7 +179,16 @@ fn an_existing_box_adopts_what_is_on_it() {
     assert_eq!(h.state().editor.elems()[0].id, host);
     // Judulnya di atas isinya, dan label ikon muat di dalam.
     let label = h.state().editor.scene.get(host).unwrap().label;
-    assert!(label.max.y <= rect(&h, a).min.y && rect(&h, host).contains_rect(label));
+    assert!(
+        label.max.y <= rect(&h, a).min.y && rect(&h, host).contains_rect(label),
+        "{label:?} {:?} {:?}",
+        rect(&h, a),
+        rect(&h, host)
+    );
+    h.state_mut().editor.get_mut(host).unwrap().text = "Satu\nDua\nTiga".into();
+    h.run_steps(3);
+    let label = h.state().editor.scene.get(host).unwrap().label;
+    assert!(label.max.y <= rect(&h, a).min.y + 1.0, "{label:?} {:?}", rect(&h, a));
     h.state_mut().queue.push(Command::RemoveAutoLayout);
     h.run_steps(2);
     assert!(h.state().editor.get(host).unwrap().stack.is_none());

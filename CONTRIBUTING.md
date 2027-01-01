@@ -85,6 +85,14 @@ Tambah fungsi di `src/templates/study.rs`, `work.rs`, atau `system.rs` (yang sia
 alur paling gampang ditulis sebagai teks Mermaid lewat `from_text`; yang posisinya khusus pakai `Board`.
 Isinya ditulis dua bahasa pakai `pick("Inggris", "Indonesia")`. Hasilnya kelihatan di `target/shots/template-*.png` setelah `cargo test`.
 
+## Bikin rilis
+
+1. Naikkan `version` di `Cargo.toml`, jalanin `cargo check`, dan perbarui `packaging/catatan-rilis.md`.
+2. Setelah masuk `main`, kirim tag-nya: `git tag v0.2.0 && git push origin v0.2.0`.
+
+GitHub Actions (`.github/workflows/rilis.yml`) ngetes, bikin paket Mac dan Windows, terus nerbitinnya di
+Releases. Tiap PR juga dibikinin paketnya, ada di Artifacts.
+
 ## Lisensi
 
 Kontribusi lu dirilis dengan [lisensi MIT](LICENSE), sama seperti proyek ini.
