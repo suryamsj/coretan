@@ -96,7 +96,9 @@ impl Element {
         let line = self.style.font_size * 1.3;
         let h = title_height(self, stack.pad, r.width()).max(line);
         let pad = stack.pad.max(8.0);
-        let w = (r.width() - pad * 2.0).max(20.0);
+        // Lebar tulisan di sini cuma perkiraan. Font yang sedikit lebih lebar memakai ruang kosong di
+        // kanannya dulu, jangan langsung memotong kata.
+        let w = (r.width() - pad - pad.min(8.0)).max(20.0);
         Some(Rect::from_min_size(r.min + vec2(pad, stack.pad.max(4.0)), vec2(w, h)))
     }
 }
