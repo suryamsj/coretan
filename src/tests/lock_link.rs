@@ -71,12 +71,8 @@ fn badge(h: &Harness<'static, App>, id: Id) -> Pos2 {
 #[test]
 fn links_open_pages_and_websites() {
     let mut h = locked_background();
-    h.state_mut()
-        .editor
-        .doc
-        .pages
-        .push(Page { name: "Detail".into(), elements: demo().pages.remove(0).elements });
-    h.state_mut().editor.doc.pages.push(Page { name: "Lain".into(), elements: vec![] });
+    h.state_mut().editor.doc.pages.push(Page { name: "Detail".into(), ..demo().pages.remove(0) });
+    h.state_mut().editor.doc.pages.push(Page { name: "Lain".into(), ..Page::default() });
     let doc = h.state().editor.doc.clone();
     h.state_mut().editor.load(doc, true);
     h.run();

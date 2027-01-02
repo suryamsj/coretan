@@ -16,7 +16,7 @@ impl Editor {
         let taken = |n: &u32| self.doc.pages.iter().any(|p| p.default_number() == Some(*n));
         let n = (1..).find(|n| !taken(n)).unwrap_or(1);
         let name = trf("Page {}", &[&n]);
-        self.doc.pages.push(Page { name, elements: vec![] });
+        self.doc.pages.push(Page { name, ..Page::default() });
         self.views.push(DEFAULT_VIEW);
         self.go_to_page(self.doc.pages.len() - 1);
     }

@@ -23,6 +23,7 @@ impl App {
                 ui.add_space(6.0);
                 self.simulate_button(ui, t);
                 self.command_icon(ui, t, Command::Present, Icon::Play);
+                self.command_icon(ui, t, Command::Notes, Icon::Notes);
                 self.command_icon(ui, t, Command::RightSidebar, Icon::RightSidebar);
                 self.command_icon(ui, t, Command::Settings, Icon::Settings);
             });

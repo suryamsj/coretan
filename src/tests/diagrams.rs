@@ -244,10 +244,10 @@ fn every_template_draws() {
 #[test]
 fn pdf_has_one_page_per_drawing() {
     let mut doc = demo();
-    doc.pages.push(Page { name: "Kosong".into(), elements: vec![] });
+    doc.pages.push(Page { name: "Kosong".into(), ..Page::default() });
     let mut er = (templates::ALL[1].build)(&Style::default());
     er[0].text = "Nilai é → 你好".into();
-    doc.pages.push(Page { name: "ER".into(), elements: er });
+    doc.pages.push(Page { name: "ER".into(), elements: er, ..Page::default() });
     let h = harness(doc);
     let pdf = h.state().render_pdf(&h.ctx).unwrap();
     std::fs::write(shots().join("export.pdf"), &pdf).unwrap();

@@ -18,7 +18,7 @@ impl Editor {
         }
         // Gambar ikut di clipboard supaya bisa ditempel ke jendela Coretan lain.
         let elems = self.detached_selection();
-        let page = Page { name: String::new(), elements: elems.clone() };
+        let page = Page { elements: elems.clone(), ..Page::default() };
         let images = Doc { pages: vec![page], ..self.doc.clone() }.pruned().images;
         Some(serde_json::json!({ CLIP_KEY: elems, "images": Clip(images) }).to_string())
     }

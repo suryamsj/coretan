@@ -178,7 +178,7 @@ impl App {
         if save {
             let name = tidy_name(&text);
             let elements = self.editor.elems().to_vec();
-            let page = Page { name: name.clone(), elements };
+            let page = Page { name: name.clone(), elements, ..Page::default() };
             let doc = Doc { pages: vec![page], ..self.editor.doc.clone() }.pruned();
             match library.save(&name, &doc) {
                 Ok(()) => self.notify(trf("Saved \"{}\". Find it under File, Templates.", &[&name])),

@@ -76,7 +76,7 @@ pub fn read(s: &str) -> Result<Imported, String> {
             let text = inflate(t)?;
             page(xml(&text)?.root_element(), &name, &pages, &mut out, &mut next);
         } else {
-            out.doc.pages.push(Page { name, elements: vec![] });
+            out.doc.pages.push(Page { name, ..Page::default() });
         }
     }
     if out.doc.pages.is_empty() { Err(tr("No draw.io diagram in this file").into()) } else { Ok(out) }
@@ -288,7 +288,7 @@ struct Ctx<'c, 'a> {
 
 fn page(model: Node, name: &str, pages: &[&str], out: &mut Imported, next: &mut Id) {
     let Some(root) = model.children().find(|n| n.has_tag_name("root")) else {
-        out.doc.pages.push(Page { name: name.into(), elements: vec![] });
+        out.doc.pages.push(Page { name: name.into(), ..Page::default() });
         return;
     };
     let mut cells: Vec<Cell> = vec![];
@@ -345,7 +345,7 @@ fn page(model: Node, name: &str, pages: &[&str], out: &mut Imported, next: &mut 
     }
     out.doc.images = cx.images;
     out.skipped += cx.skipped;
-    out.doc.pages.push(Page { name: name.into(), elements: cx.out });
+    out.doc.pages.push(Page { name: name.into(), elements: cx.out, ..Page::default() });
 }
 
 impl<'a> Ctx<'_, 'a> {

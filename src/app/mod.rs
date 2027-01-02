@@ -100,6 +100,9 @@ pub struct Prefs {
     pub right: bool,
     pub left_width: f32,
     pub right_width: f32,
+    /// Panel catatan halaman.
+    pub notes: bool,
+    pub notes_width: f32,
     pub snap: bool,
     /// Titik-titik di kanvas.
     pub grid: bool,
@@ -125,6 +128,8 @@ impl Default for Prefs {
             right: true,
             left_width: 218.0,
             right_width: 276.0,
+            notes: false,
+            notes_width: 300.0,
             snap: true,
             grid: true,
             sketch: 1,

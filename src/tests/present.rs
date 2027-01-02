@@ -6,8 +6,8 @@ use crate::command::Command;
 fn present_walks_filled_pages_and_returns() {
     let mut doc = demo();
     let elements = doc.pages[0].elements[..3].to_vec();
-    doc.pages.push(Page { name: "Kosong".into(), elements: vec![] });
-    doc.pages.push(Page { name: "Akhir".into(), elements });
+    doc.pages.push(Page { name: "Kosong".into(), ..Page::default() });
+    doc.pages.push(Page { name: "Akhir".into(), elements, ..Page::default() });
     let before = doc.clone();
     let mut h = harness(doc);
     h.state_mut().queue.push(Command::Present);

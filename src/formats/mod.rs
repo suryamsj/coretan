@@ -5,6 +5,7 @@ pub mod export;
 pub mod html;
 pub mod image_file;
 pub mod mermaid;
+mod notes;
 pub mod pdf;
 pub mod picture;
 pub mod text;

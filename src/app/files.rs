@@ -101,7 +101,7 @@ impl App {
 
     /// Nama halaman bawaan ikut diganti, asal belum ada yang dikerjakan.
     pub fn rename_blank(&mut self) {
-        let untouched = self.editor.doc.pages.iter().all(|p| p.elements.is_empty() && p.has_default_name());
+        let untouched = self.editor.doc.pages.iter().all(|p| p.is_blank() && p.has_default_name());
         if untouched && self.session.path.is_none() && !self.editor.is_dirty() {
             self.load(blank(), None, true);
         }
@@ -114,6 +114,7 @@ impl App {
         self.editor.load(doc, saved);
         (self.session.draft, self.session.kept_at, self.session.seen) = (None, None, None);
         self.canvas = Canvas::default();
+        self.panels.writing = Default::default();
         self.textures.clear();
         self.saved_design = None;
         self.session.path = path;
@@ -342,21 +343,25 @@ impl App {
         });
     }
 
-    /// Semua halaman yang ada isinya.
+    /// Semua halaman yang ada isinya, dengan catatannya di bawah gambarnya.
     pub fn render_pdf(&self, ctx: &Context) -> Result<Vec<u8>, String> {
         let doc = &self.editor.doc;
-        let page_svg = |p: &Page| {
-            let mut scene = Scene::default();
-            scene.update(ctx, &p.elements);
-            let elems: Vec<&Element> = p.elements.iter().collect();
-            let opt = export::Options { background: false, crop: None };
-            Some(self.exporter.svg(&elems, &scene, &doc.images, &opt)?.0)
-        };
-        let svgs: Vec<String> = doc.pages.iter().filter_map(page_svg).collect();
-        if svgs.is_empty() {
+        let sheets: Vec<_> = doc
+            .pages
+            .iter()
+            .flat_map(|p| {
+                let mut scene = Scene::default();
+                scene.update(ctx, &p.elements);
+                let elems: Vec<&Element> = p.elements.iter().collect();
+                let opt = export::Options { background: false, crop: None };
+                let drawing = self.exporter.svg(&elems, &scene, &doc.images, &opt);
+                self.exporter.sheets(ctx, drawing.map(|(svg, r)| (svg, r.size())), &p.notes)
+            })
+            .collect();
+        if sheets.is_empty() {
             Err(tr("Nothing to export yet").into())
         } else {
-            self.exporter.pdf(&self.doc_name(), &svgs)
+            self.exporter.pdf(&self.doc_name(), &sheets)
         }
     }
 

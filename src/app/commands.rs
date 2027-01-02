@@ -1,7 +1,9 @@
 //! Menjalankan perintah, dari mana pun datangnya.
+use super::panels::{self, notes::Tool};
 use super::{App, Dialog, Pending, Tab};
 use crate::command::{Command, Status};
 use crate::domain::layout::Flow;
+use crate::domain::notes::Mark;
 use crate::lang::{Lang, tr, trf};
 use egui::{Context, Event, ViewportCommand};
 
@@ -63,7 +65,8 @@ impl App {
             Command::Versions | Command::Recover => self.versions.is_some(),
             Command::Updates => self.updates.is_some(),
             Command::CopyImage | Command::CopyMermaid => !ed.elems().is_empty(),
-            Command::ExportPdf | Command::ExportDrawio | Command::Present | Command::PresentSteps => {
+            Command::ExportPdf => ed.doc.pages.iter().any(|p| !p.is_blank()),
+            Command::ExportDrawio | Command::Present | Command::PresentSteps => {
                 ed.doc.pages.iter().any(|p| !p.elements.is_empty())
             }
             Command::Cut
@@ -86,6 +89,7 @@ impl App {
             Command::Locked => selected && ed.selected().all(|e| e.locked),
             Command::LeftSidebar => self.prefs.left,
             Command::RightSidebar => self.prefs.right,
+            Command::Notes => self.prefs.notes,
             Command::DarkMode => self.prefs.dark,
             Command::English => self.prefs.lang == Lang::English,
             Command::Indonesian => self.prefs.lang == Lang::Indonesian,
@@ -101,6 +105,11 @@ impl App {
 
     pub fn run(&mut self, ctx: &Context, c: Command) {
         if !self.status(ctx, c).enabled {
+            return;
+        }
+        // Cmd+B di catatan artinya tebal. Kalau Cmd-nya nggak ditekan, perintahnya diklik dari menu.
+        if c == Command::LeftSidebar && ctx.input(|i| i.modifiers.command) && panels::notes::is_writing(ctx) {
+            self.panels.writing.tool = Some(Tool::Mark(Mark::Bold));
             return;
         }
         let center = self.editor.viewport.center();
@@ -152,6 +161,7 @@ impl App {
             Command::Snap => ed.snap = !ed.snap,
             Command::LeftSidebar => self.prefs.left = !self.prefs.left,
             Command::RightSidebar => self.prefs.right = !self.prefs.right,
+            Command::Notes => self.toggle_notes(),
             Command::DarkMode => self.set_dark(ctx, !self.prefs.dark),
             Command::English => self.set_lang(Lang::English),
             Command::Indonesian => self.set_lang(Lang::Indonesian),
