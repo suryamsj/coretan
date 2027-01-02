@@ -23,6 +23,7 @@ pub mod images;
 mod lanes;
 pub mod layout;
 mod link;
+pub mod notes;
 mod relation;
 mod reveal;
 mod shape;

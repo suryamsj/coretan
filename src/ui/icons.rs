@@ -1,6 +1,6 @@
 //! Ikon digambar langsung, jadi nggak butuh file aset.
 use crate::domain::{Dash, FillStyle, Font, Route, ShapeKind};
-use crate::render::text::family;
+use crate::render::text::{bold, family};
 use egui::{Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
 use std::f32::consts::TAU;
 
@@ -56,6 +56,18 @@ pub enum Icon {
     Help,
     /// Garis denyut, untuk simulasi.
     Pulse,
+    /// Lembar bertulisan.
+    Notes,
+    Heading,
+    Bold,
+    Italic,
+    Strike,
+    Bullets,
+    Numbers,
+    Checks,
+    Tick,
+    Quote,
+    Divider,
     Plus,
     Minus,
     Fit,
@@ -301,6 +313,57 @@ pub fn paint(p: &Painter, icon: Icon, r: Rect, color: Color32) {
         }
         Icon::Pulse => {
             pen.line(&[(0.0, 0.54), (0.24, 0.54), (0.38, 0.12), (0.6, 0.9), (0.74, 0.54), (1.0, 0.54)])
+        }
+        Icon::Notes => {
+            pen.frame(0.14, 0.06, 0.72, 0.88);
+            for (y, to) in [(0.3, 0.7), (0.5, 0.7), (0.7, 0.54)] {
+                pen.line(&[(0.3, y), (to, y)]);
+            }
+        }
+        Icon::Heading | Icon::Bold => {
+            let letter = if icon == Icon::Bold { "B" } else { "H" };
+            let text = p.layout_no_wrap(letter.into(), FontId::new(15.0, bold()), color);
+            p.galley(r.center() - text.mesh_bounds.center().to_vec2(), text, color);
+        }
+        Icon::Italic => {
+            pen.line(&[(0.38, 0.1), (0.8, 0.1)]);
+            pen.line(&[(0.59, 0.1), (0.41, 0.9)]);
+            pen.line(&[(0.2, 0.9), (0.62, 0.9)]);
+        }
+        Icon::Strike => {
+            let text = p.layout_no_wrap("S".into(), FontId::new(15.0, family(Font::Sans)), color);
+            p.galley(r.center() - text.mesh_bounds.center().to_vec2(), text, color);
+            pen.line(&[(0.02, 0.5), (0.98, 0.5)]);
+        }
+        Icon::Numbers => {
+            for (y, n) in [(0.2, "1"), (0.8, "2")] {
+                let text = p.layout_no_wrap(n.into(), FontId::new(9.0, bold()), color);
+                p.galley(pen.at(0.1, y) - text.mesh_bounds.center().to_vec2(), text, color);
+                pen.line(&[(0.38, y), (0.96, y)]);
+            }
+        }
+        Icon::Quote => {
+            pen.thick(&[(0.1, 0.1), (0.1, 0.9)], 2.4);
+            for (y, to) in [(0.24, 0.94), (0.5, 0.94), (0.76, 0.66)] {
+                pen.line(&[(0.34, y), (to, y)]);
+            }
+        }
+        Icon::Divider => {
+            pen.thick(&[(0.0, 0.5), (1.0, 0.5)], 1.8);
+            for y in [0.16, 0.84] {
+                pen.thick(&[(0.2, y), (0.8, y)], 1.0);
+            }
+        }
+        Icon::Bullets => {
+            for y in [0.2, 0.5, 0.8] {
+                pen.dot(0.1, y, 1.4);
+                pen.line(&[(0.34, y), (0.96, y)]);
+            }
+        }
+        Icon::Tick => pen.thick(&[(0.18, 0.5), (0.42, 0.74), (0.84, 0.26)], 1.8),
+        Icon::Checks => {
+            pen.frame(0.1, 0.1, 0.8, 0.8);
+            pen.line(&[(0.28, 0.5), (0.45, 0.67), (0.74, 0.34)]);
         }
         Icon::Plus => {
             pen.line(&[(0.5, 0.14), (0.5, 0.86)]);

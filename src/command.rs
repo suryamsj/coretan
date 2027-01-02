@@ -59,6 +59,7 @@ pub enum Command {
     Snap,
     LeftSidebar,
     RightSidebar,
+    Notes,
     DarkMode,
     English,
     Indonesian,
@@ -166,6 +167,7 @@ pub const MENUS: &[(&str, &[Item])] = &[
         &[
             Toggle(LeftSidebar),
             Toggle(RightSidebar),
+            Toggle(Notes),
             Toggle(DarkMode),
             Line,
             Do(ZoomIn),
@@ -251,6 +253,7 @@ impl Command {
             Snap => "Snap to grid",
             LeftSidebar => "Shapes sidebar",
             RightSidebar => "Style sidebar",
+            Notes => "Page notes",
             DarkMode => "Dark mode",
             // Nama bahasa selalu ditulis dalam bahasanya sendiri.
             English => "English",
@@ -306,6 +309,7 @@ impl Command {
             FitSelection => (false, Key::Num2),
             LeftSidebar => (false, Key::B),
             RightSidebar => (true, Key::B),
+            Notes => (false, Key::J),
             RemoveAutoLayout
             | InsertImage
             | SaveTemplate
@@ -372,6 +376,7 @@ impl Command {
                     | ZoomReset
                     | LeftSidebar
                     | RightSidebar
+                    | Notes
                     | DarkMode
                     | English
                     | Indonesian

@@ -13,8 +13,11 @@ fn find_walks_every_page() {
     let mut doc = demo();
     let of = |t: &str| crate::formats::text::read(t).unwrap().unwrap().elements(&Style::default());
     doc.pages[0].elements = of("flowchart TD\nA[Bayar kuliah] --> B[Selesai]");
-    doc.pages
-        .push(Page { name: "Dua".into(), elements: of("flowchart TD\nX[Mulai] -->|belum BAYAR| Y[Tagih]") });
+    doc.pages.push(Page {
+        name: "Dua".into(),
+        elements: of("flowchart TD\nX[Mulai] -->|belum BAYAR| Y[Tagih]"),
+        ..Page::default()
+    });
     let mut h = harness(doc);
     h.key_press_modifiers(Modifiers::COMMAND, Key::F);
     h.run_steps(3);

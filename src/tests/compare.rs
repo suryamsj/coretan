@@ -107,7 +107,7 @@ fn compare_two_pages() {
         .find(|t| t.name == "Online store")
         .map(|t| (t.build)(&Style::default()))
         .unwrap();
-    doc.pages.push(Page { name: "Tanpa cache".into(), elements: system(false) });
+    doc.pages.push(Page { name: "Tanpa cache".into(), elements: system(false), ..Page::default() });
     let mut h = harness(doc);
     h.state_mut().open_compare(300.0);
     h.run();

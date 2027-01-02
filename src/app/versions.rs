@@ -2,7 +2,7 @@
 use super::dialogs::{Dialog, modal};
 use super::preview::Preview;
 use super::{App, Pending};
-use crate::domain::Doc;
+use crate::domain::{Doc, notes};
 use crate::lang::{tr, trf};
 use crate::platform::versions::{self, DRAFT_DAYS, Version, Why};
 use crate::ui::theme::Theme;
@@ -76,6 +76,11 @@ fn summary(doc: &Doc) -> String {
     let count: usize = doc.pages.iter().map(|p| p.elements.len()).sum();
     match (words.is_empty(), count) {
         (false, _) => words.join(", "),
+        // Cuma ada catatannya.
+        (true, 0) => {
+            let mut lines = doc.pages.iter().flat_map(|p| p.notes.lines()).map(notes::plain);
+            lines.find(|l| !l.trim().is_empty()).unwrap_or_default()
+        }
         (true, 1) => tr("1 shape, no text").into(),
         (true, n) => trf("{} shapes, no text", &[&n]),
     }

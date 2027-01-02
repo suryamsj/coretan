@@ -13,6 +13,11 @@ pub fn family(f: Font) -> FontFamily {
     }
 }
 
+/// Huruf tebal untuk catatan.
+pub fn bold() -> FontFamily {
+    FontFamily::Name("bold".into())
+}
+
 /// Tinggi baris paling banyak segini kali ukuran hurufnya. Font tulisan tangan di Windows punya
 /// ruang kosong besar di atas dan bawahnya, jadi judul berbaris-baris bakal menimpa isi kotaknya.
 const TALLEST: f32 = 1.43;

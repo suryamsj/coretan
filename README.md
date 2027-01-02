@@ -74,6 +74,14 @@ Indonesia dari menu View. Di Windows dan Linux, ⌘ itu Ctrl.
 - Kunci objek (⌘⇧K) biar nggak ikut kegeser.
 - Pengaturan khusus tiap diagram punya tab sendiri di panel kanan, terpisah dari gaya umumnya.
 
+### Catatan di tiap halaman
+
+- Panel catatan (⌘J) ada di sebelah diagramnya, buat nulis penjelasan, alasan, atau daftar yang harus dicek.
+  Isinya ikut tersimpan di file `.coretan`.
+- Judul, tebal (⌘B), miring (⌘I), coret, daftar, daftar bernomor, checklist, kutipan, dan garis pemisah. Pakai
+  tombolnya, atau ketik ala Markdown. Tab buat bikin anak daftar.
+- Pas di-export ke PDF, catatannya muncul di bawah diagram, dan nyambung ke lembar berikutnya kalau panjang.
+
 ### Simpan, bagikan, presentasi
 
 - Salin sebagai gambar (⌘⇧C), tinggal tempel.

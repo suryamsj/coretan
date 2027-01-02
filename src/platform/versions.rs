@@ -1,5 +1,5 @@
 //! Riwayat versi: salinan lama tiap dokumen, satu folder per dokumen di data aplikasi.
-use crate::domain::Doc;
+use crate::domain::{Doc, Page};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -130,7 +130,7 @@ impl Versions {
         let text = doc.pruned().to_json();
         let list = self.list(key);
         let same = |v: &Version| fs::read_to_string(&v.file).is_ok_and(|t| t == text);
-        if doc.pages.iter().all(|p| p.elements.is_empty()) || list.first().is_some_and(same) {
+        if doc.pages.iter().all(Page::is_blank) || list.first().is_some_and(same) {
             return Ok(false);
         }
         let dir = self.dir.join(key);

@@ -180,7 +180,7 @@ pub fn element(title: &str, g: &Gantt, look: &Style) -> Element {
     let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(960.0, 200.0));
     let kind = Kind::Shape { shape: ShapeKind::Gantt, rect, wrap: false };
     let mut page =
-        crate::domain::Page { name: String::new(), elements: vec![Element::new(1, style, title, kind)] };
+        crate::domain::Page { elements: vec![Element::new(1, style, title, kind)], ..Default::default() };
     page.elements[0].gantt = Some(g.clone());
     page.settle_charts();
     page.elements.remove(0)

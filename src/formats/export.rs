@@ -1,12 +1,12 @@
 //! Export SVG (teks tetap teks) dan PNG (SVG yang sama dirender resvg).
 use super::image_file::data_url;
-use super::pdf;
+use super::{notes, pdf};
 use crate::domain::images::Images;
 use crate::domain::{Element, Font, Goto, Rgb, web_address};
 use crate::lang::tr;
 use crate::render::fonts::Fonts;
 use crate::render::scene::{Paint, Prim, Scene};
-use egui::{Pos2, Rect};
+use egui::{Context, Pos2, Rect, Vec2};
 use resvg::{tiny_skia, usvg};
 use std::fmt::Write;
 use std::sync::Arc;
@@ -17,22 +17,24 @@ pub struct Options {
     pub crop: Option<Rect>,
 }
 
-struct Face {
-    family: String,
-    weight: u16,
+pub(super) struct Face {
+    pub family: String,
+    pub weight: u16,
 }
 
 pub struct Exporter {
     db: Arc<usvg::fontdb::Database>,
     faces: Vec<Face>,
+    /// Font catatan: biasa dan tebal.
+    notes: [Face; 2],
     pdf_fonts: pdf::Fonts,
 }
 
-fn hex([r, g, b]: Rgb) -> String {
+pub(super) fn hex([r, g, b]: Rgb) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-fn esc(s: &str) -> String {
+pub(super) fn esc(s: &str) -> String {
     // Karakter kontrol nggak valid di XML 1.0.
     s.chars()
         .filter(|c| !c.is_control())
@@ -57,25 +59,25 @@ fn d(pts: &[Pos2], closed: bool) -> String {
 impl Exporter {
     pub fn new(fonts: &Fonts) -> Self {
         let mut db = usvg::fontdb::Database::new();
-        let mut faces = vec![];
         let mut pdf_fonts = pdf::Fonts::default();
-        for f in Font::ALL {
-            let data = fonts.primary(*f);
+        let mut face = |data: &egui::FontData| {
             let bytes = (*data.font).as_ref().to_vec();
             pdf_fonts.add(bytes.clone());
             let ids = db.load_font_source(usvg::fontdb::Source::Binary(Arc::new(bytes)));
             let info = ids.iter().filter_map(|i| db.face(*i)).find(|i| i.index == data.index);
-            faces.push(Face {
+            Face {
                 family: info.and_then(|i| i.families.first()).map_or("sans-serif".into(), |f| f.0.clone()),
                 weight: info.map_or(400, |i| i.weight.0),
-            });
-        }
+            }
+        };
+        let faces = Font::ALL.iter().map(|f| face(fonts.primary(*f))).collect();
+        let notes = [face(fonts.primary(Font::Sans)), face(fonts.bold())];
         // Cadangan untuk glyph yang nggak ada di font utama (emoji, simbol).
         for data in fonts.defs.font_data.values() {
             db.load_font_data((*data.font).as_ref().to_vec());
             pdf_fonts.add((*data.font).as_ref().to_vec());
         }
-        Self { db: Arc::new(db), faces, pdf_fonts }
+        Self { db: Arc::new(db), faces, notes, pdf_fonts }
     }
 
     /// `None` kalau nggak ada yang bisa diexport.
@@ -188,9 +190,16 @@ impl Exporter {
         Some((s, r))
     }
 
-    /// Satu halaman A4 per SVG.
-    pub fn pdf(&self, title: &str, svgs: &[String]) -> Result<Vec<u8>, String> {
-        pdf::write(title, svgs, &self.pdf_fonts)
+    /// Satu halaman dokumen jadi lembar A4. Kosong kalau nggak ada gambar maupun catatannya.
+    pub fn sheets(&self, ctx: &Context, drawing: Option<(String, Vec2)>, text: &str) -> Vec<pdf::Sheet> {
+        if text.trim().is_empty() {
+            return drawing.map(|(svg, size)| pdf::Sheet::drawing(svg, size)).into_iter().collect();
+        }
+        notes::sheets(ctx, &self.notes, drawing, text)
+    }
+
+    pub fn pdf(&self, title: &str, sheets: &[pdf::Sheet]) -> Result<Vec<u8>, String> {
+        pdf::write(title, sheets, &self.pdf_fonts)
     }
 
     pub fn png(&self, svg: &str, scale: f32) -> Result<Vec<u8>, String> {

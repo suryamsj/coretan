@@ -16,6 +16,7 @@ mod lanes;
 mod language;
 mod layout;
 mod lock_link;
+mod notes;
 mod present;
 mod readme;
 mod routing;
@@ -184,7 +185,7 @@ pub fn demo() -> Doc {
     );
     Doc {
         coretan: FORMAT_VERSION,
-        pages: vec![Page { name: "Checkout".into(), elements: v }],
+        pages: vec![Page { name: "Checkout".into(), elements: v, ..Page::default() }],
         ..Doc::default()
     }
 }

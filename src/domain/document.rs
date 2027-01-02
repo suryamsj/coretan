@@ -3,13 +3,25 @@ use super::element::{Element, Id};
 use super::images::{self, Images};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Page {
     pub name: String,
     pub elements: Vec<Element>,
+    /// Catatan dengan format ala Markdown; lihat `notes`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
 }
 
 impl Page {
+    pub fn has_notes(&self) -> bool {
+        !self.notes.trim().is_empty()
+    }
+
+    /// Nggak ada gambar maupun catatannya.
+    pub fn is_blank(&self) -> bool {
+        self.elements.is_empty() && !self.has_notes()
+    }
+
     /// Belum diberi nama sendiri.
     pub fn has_default_name(&self) -> bool {
         self.default_number().is_some()
@@ -33,7 +45,8 @@ impl Page {
 /// 4: konektor menempel ke baris tabel, lifeline, urutan tampil di presentasi.
 /// 5: auto layout. 6: logo teknologi dan pengaturan simulasi.
 /// 7: tulisan di ujung konektor, swimlane, shape Gantt dan BPMN, kunci, dan tautan.
-pub const FORMAT_VERSION: u32 = 7;
+/// 8: catatan halaman.
+pub const FORMAT_VERSION: u32 = 8;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Doc {
@@ -47,7 +60,7 @@ impl Default for Doc {
     fn default() -> Self {
         Self {
             coretan: FORMAT_VERSION,
-            pages: vec![Page { name: "Page 1".into(), elements: vec![] }],
+            pages: vec![Page { name: "Page 1".into(), ..Page::default() }],
             images: Images::new(),
         }
     }

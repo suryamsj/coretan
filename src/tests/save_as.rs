@@ -77,7 +77,7 @@ fn drawio_keeps_links_groups_and_looks() {
         v[8 + i].connector_mut().unwrap().b.head = *h;
     }
     v[8].connector_mut().unwrap().ends = ["1".into(), "0..*".into()];
-    doc.pages.push(Page { name: "Dua & tiga".into(), elements: vec![] });
+    doc.pages.push(Page { name: "Dua & tiga".into(), ..Page::default() });
     let before = harness(doc).state().editor.doc.clone();
     let (after, text, _) = drawio(before.clone());
     assert_eq!(after.pages[1].name, "Dua & tiga");
